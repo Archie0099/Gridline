@@ -1901,8 +1901,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     return { phi:best.phi, level:r.level, trend:r.trend, fitted:fit };
   }
   // The forecast is the plain average of three simple methods (level, damped trend and Theta) on the series with any
-  // proven season taken out. Averages of simple methods are hard to beat: this blend was chosen, and its 95% band
-  // calibrated, on the M1 competition series, then checked once on the 3,003 series of M3.
+  // likely season taken out. Averages of simple methods are hard to beat: this blend was chosen, and its 95% band
+  // calibrated, on the M1 competition series, then checked against the 3,003 series of M3.
   function fitForecast(y, m, h){
     if (!y || y.length<4) return null;
     var n=y.length, i, k, lo=Infinity, z=y, idx=null, mult=false, seasonal=hasSeason(y,m,0.6);
