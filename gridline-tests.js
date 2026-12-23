@@ -1,5 +1,5 @@
 /* ============================================================================
- * Gridline — pure-logic test harness  (173 assertions)
+ * Gridline - pure-logic test harness  (173 assertions)
  *
  * Runs in Node against the exported helpers inside gridline.html.
  * It extracts the inline app <script>, requires it (the IIFE exports its pure

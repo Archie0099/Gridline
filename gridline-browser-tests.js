@@ -1,5 +1,5 @@
 /*
- * gridline-browser-tests.js — full INTEGRATION test (real Chromium + the live DuckDB engine).
+ * gridline-browser-tests.js - full INTEGRATION test (real Chromium + the live DuckDB engine).
  *
  * The two Node suites cover the rest:
  *   gridline-tests.js  → 173 pure-logic unit tests   (node gridline-tests.js gridline.html sample-mandi-sales.csv)

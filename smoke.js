@@ -1,9 +1,9 @@
 /* ============================================================================
- * Gridline — headless-DOM smoke test  (27 assertions)
+ * Gridline - headless-DOM smoke test  (27 assertions)
  *
  * Loads gridline.html in jsdom with a stubbed Chart.js and the real PapaParse,
  * feeds in a CSV through the paste path, then exercises the pivot, cross-tab,
- * trend overlay, split-by, number-format toggle and date filter — asserting the
+ * trend overlay, split-by, number-format toggle and date filter - asserting the
  * dashboard renders with ZERO runtime errors. Complements the pure-logic suite
  * in gridline-tests.js.
  *
@@ -16,7 +16,7 @@
  *   # if modules were installed elsewhere:
  *   NODE_PATH=/path/to/node_modules node smoke.js
  *
- * A benign "Window.scrollTo() not implemented" line may print to stderr — that
+ * A benign "Window.scrollTo() not implemented" line may print to stderr - that
  * is a jsdom limitation, not a test failure.
  * ==========================================================================*/
 
@@ -100,7 +100,7 @@ setTimeout(() => {
     fire(doc.getElementById('pvAggSeg').querySelector('[data-agg="average"]'), 'click');
     ok('no errors after agg=average', errors.length === 0, errors.join(' | '));
 
-    // pivot CSV export (URL stubbed) — must not throw
+    // pivot CSV export (URL stubbed) - must not throw
     fire(doc.getElementById('dlPivot'), 'click');
     ok('pivot export no errors', errors.length === 0, errors.join(' | '));
 

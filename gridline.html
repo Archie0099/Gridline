@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
 <style>
 /* ============================================================
-   GRIDLINE — design tokens
+   GRIDLINE - design tokens
    ============================================================ */
 :root{
   --paper:#F5F7F4;        /* cool bone field            */
@@ -23,7 +23,7 @@
   --line:#E4E8E2;         /* hairline                   */
   --line-2:#D5DAD2;
   --grid:#ECEFEA;         /* chart gridlines            */
-  --signal:#DD6B20;       /* burnt amber — the one mark */
+  --signal:#DD6B20;       /* burnt amber - the one mark */
   --signal-ink:#9C4A12;   /* darker amber for text/focus*/
   --signal-weak:#FBEEE2;  /* amber tint                 */
   --pos:#2F7D5B;
@@ -82,7 +82,7 @@ h1,h2,h3{font-family:var(--display); font-weight:700; letter-spacing:-.01em; mar
 button{font-family:inherit}
 a{color:var(--signal-ink)}
 
-/* focus — darker amber ring, high contrast on white */
+/* focus - darker amber ring, high contrast on white */
 :focus-visible{outline:2px solid var(--signal-ink); outline-offset:2px; border-radius:6px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
@@ -796,7 +796,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
-/* visible error catcher — if anything throws at runtime, show it on-screen instead of failing silently */
+/* visible error catcher - if anything throws at runtime, show it on-screen instead of failing silently */
 (function(){
   function show(msg){
     try{
@@ -1391,7 +1391,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
   }
 
   // ---- formatters ----
-  // number system: "intl" (1.2M) or "in" (Indian lakh/crore — 12.3L / 1.2Cr)
+  // number system: "intl" (1.2M) or "in" (Indian lakh/crore - 12.3L / 1.2Cr)
   var NUMFMT = "intl";
   function numLoc(){ return NUMFMT === "in" ? "en-IN" : "en-US"; }
   function fmtFull(n){
@@ -1546,7 +1546,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     });
   }
   var AMBER = "#DD6B20", AMBER_FILL = "rgba(221,107,32,0.13)", GRIDC = "#ECEFEA", AXISC = "#697180", CHART_BG = "#FFFFFF";
-  // earthy, distinguishable palette — used only when a chart is split into series (amber stays primary)
+  // earthy, distinguishable palette - used only when a chart is split into series (amber stays primary)
   var PALETTE_LIGHT = ["#DD6B20", "#2F7D5B", "#3D5A80", "#B4452E", "#C99700", "#6B4E71", "#5C7A3A", "#8C5A2B"];
   var PALETTE_DARK  = ["#EA7E33", "#46B583", "#6E9BD1", "#E0664B", "#E0B341", "#A98BB0", "#90B566", "#C58A52"];
   var PALETTE = PALETTE_LIGHT;
@@ -1761,7 +1761,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       yWrap.classList.remove("hidden");
       fillSelect($("cY"), state.nums, state.chartY || state.nums[0]);
     } else {
-      // no numeric — Y is meaningless; force count
+      // no numeric - Y is meaningless; force count
       yWrap.classList.add("hidden");
       state.agg = "count";
     }
@@ -1880,7 +1880,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     if (!col){ return; }
     var distinct = state.distinct[col] || 0;
     if (distinct > 300){
-      // too many to list — contains filter
+      // too many to list - contains filter
       var lbl = el("label","field","Matches (contains)");
       var inp = el("input"); inp.type="text"; inp.value = state.fCat.contains || ""; inp.placeholder="type to match…";
       inp.addEventListener("input", function(){ state.fCat.contains = inp.value; state.fCat.values=null; state.page=1; applyAndRender(); });
@@ -2156,7 +2156,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     $(canvasId).style.visibility = "visible";
   }
 
-  // refresh the main chart together with the insights panel — the insights' forecast line
+  // refresh the main chart together with the insights panel - the insights' forecast line
   // tracks whatever the chart currently shows, so they must update as one.
   function refreshChart(){ renderMainChart(); renderInsights(); }
 
@@ -2633,7 +2633,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       ins("info","∿","Forecast: the next <b>"+f.forecast.length+"</b> periods project to about <b>"+fmtCompact(lastF)+"</b> by the horizon ("+f.method+(f.mape!=null?(", fit MAPE "+f.mape.toFixed(1)+"%"):"")+").");
     }
 
-    // concentration (Pareto) — denominator is the true metric total, not just the top-N
+    // concentration (Pareto) - denominator is the true metric total, not just the top-N
     if (metric && ccol){
       var ag = categoryAgg(rows, ccol, metric, "sum", 1000), tot = 0;
       for (var ti = 0; ti < rows.length; ti++){ var mv = toNumber(rows[ti][metric]); if (mv !== null) tot += mv; }
@@ -3177,7 +3177,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     } catch(e){}
   }
 
-  // boot — script lives at end of <body>, so DOM is ready
+  // boot - script lives at end of <body>, so DOM is ready
   try { var L=((navigator.language||"")+" "+((navigator.languages||[]).join(" "))); if (/-IN\b/i.test(L)) NUMFMT="in"; } catch(e){}
   if (!HAS_PAPA){ showLoadError("The CSV parser didn't load.", "Gridline pulls PapaParse from a CDN. Check your network and reload — once loaded it runs entirely offline."); }
   wire();
