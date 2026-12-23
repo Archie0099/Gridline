@@ -73,7 +73,7 @@ setTimeout(() => {
   try {
     ok('dash hidden before load', doc.getElementById('dash').classList.contains('hidden'));
 
-    // ---- ingest via the paste path (real PapaParse on a string) ----
+    // ---- ingest via the paste path ----
     doc.getElementById('pasteArea').value = csv;
     fire(doc.getElementById('pasteRead'), 'click');
 
