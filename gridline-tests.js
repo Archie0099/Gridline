@@ -1,5 +1,5 @@
 /* ============================================================================
- * Gridline - pure-logic test harness  (173 assertions)
+ * Gridline - pure-logic test harness
  *
  * Runs in Node against the exported helpers inside gridline.html.
  * It extracts the inline app <script>, requires it (the IIFE exports its pure
@@ -257,37 +257,37 @@ console.log('\n== pearson / correlationMatrix / linreg ==');
   ok('corr Bags~Amount positive', cm.matrix[0][2] > 0);
 })();
 
-console.log('\n== forecasting: Holt / Holt-Winters / fitForecast ==');
+console.log('\n== forecasting: fitForecast ==');
 (function () {
   const near = (a, b, e) => Math.abs(a - b) <= (e || 1e-9);
-  const lin = []; for (let i = 0; i < 20; i++) lin.push(10 + 2 * i);
-  const hl = G.holtLinear(lin, 3, 0.5, 0.5);
-  ok('Holt continues a line (≈50,52,54)', near(hl.forecast[0], 50, 3) && near(hl.forecast[2], 54, 3));
-
-  const season = [0,5,10,5], sy = []; for (let t = 0; t < 24; t++) sy.push(20 + 0.5 * t + season[t % 4]);
-  const hw = G.holtWinters(sy, 4, 8, 0.4, 0.1, 0.3);
-  ok('HW forecast length 8', hw && hw.forecast.length === 8);
-  ok('HW trends up across cycles', hw.forecast[4] > hw.forecast[0]);
-
-  const shortLin = []; for (let i = 0; i < 18; i++) shortLin.push(100 + 3 * i);
-  const r = G.fitForecast(shortLin, 12, 6);
-  ok('fitForecast -> Holt linear when short for season', /Holt linear/.test(r.method));
-  ok('fitForecast bands length 6', r.lower.length === 6 && r.upper.length === 6);
-  ok('fitForecast band contains forecast', r.lower[0] <= r.forecast[0] && r.upper[0] >= r.forecast[0]);
-  ok('fitForecast clean line MAPE < 5%', r.mape != null && r.mape < 5);
+  const line = []; for (let i = 0; i < 18; i++) line.push(100 + 3 * i);
+  const r = G.fitForecast(line, 12, 6);
+  ok('a plain line needs no season', r.seasonal === false);
+  ok('follows a rising line upwards', r.forecast[0] > 150 && r.forecast[5] > r.forecast[0], r.forecast.map(v => v.toFixed(0)).join());
+  ok('bands length 6', r.lower.length === 6 && r.upper.length === 6);
+  ok('band contains the forecast', r.lower[0] <= r.forecast[0] && r.upper[0] >= r.forecast[0]);
+  ok('clean line fits within 5%', r.mape != null && r.mape < 5);
+  ok('too few points -> null', G.fitForecast([1, 2, 3], 1, 3) === null);
+  ok('a flat series stays flat', G.fitForecast([5, 5, 5, 5, 5, 5], 1, 3).forecast.every(v => near(v, 5, 1e-6)));
 
   const noisy = []; for (let i = 0; i < 18; i++) noisy.push(100 + 3 * i + (i % 2 ? 7 : -7));
   const rn = G.fitForecast(noisy, 12, 4);
   ok('noisy series -> band has positive width', rn.upper[0] > rn.forecast[0] && rn.lower[0] < rn.forecast[0]);
+  ok('band widens with distance', rn.upper[3] - rn.lower[3] > rn.upper[0] - rn.lower[0]);
 
-  const seas = []; const s = [0,2,5,9,12,14,13,10,7,4,2,1]; for (let t = 0; t < 36; t++) seas.push(50 + 0.3 * t + s[t % 12]);
-  ok('fitForecast -> Holt-Winters with 3 seasons', /Holt-Winters/.test(G.fitForecast(seas, 12, 12).method));
+  const shape = [0,2,5,9,12,14,13,10,7,4,2,1], year = n => { const y = []; for (let t = 0; t < n; t++) y.push(50 + 0.3 * t + shape[t % 12]); return y; };
+  [36, 24].forEach(n => {
+    const f = G.fitForecast(year(n + 12).slice(0, n), 12, 12), want = year(n + 12).slice(n);
+    ok('finds the season in ' + n + ' months', f.seasonal === true);
+    ok('peak lands in the right month (' + n + ')', f.forecast.indexOf(Math.max(...f.forecast)) === want.indexOf(Math.max(...want)));
+  });
+  ok('hasSeason: true for a real cycle, false for noise', G.hasSeason(year(48), 12) && !G.hasSeason([3,1,4,1,5,9,2,6,5,3,5,8,9,7,9,3,2,3,8,4,6,2,6,4,3,3,8,3,2,7], 12));
 })();
 
 console.log('\n== anomaly detection ==');
 (function () {
   const y = []; for (let i = 0; i < 30; i++) y.push(100 + Math.sin(i)); y[20] = 300;
-  const fl = G.rollingAnomalies(y, 8, 3);
+  const fl = G.anomalies(y, 1);
   ok('flags the spike at i=20', fl.some(f => f.i === 20));
   ok('does not over-flag (<5)', fl.length < 5);
 })();
@@ -314,6 +314,17 @@ console.log('\n== forecast backtest ==');
   ok('short series -> null', G.backtest([10, 12, 11, 13, 14], 1, 3) === null);
   // missing/zero horizon -> null
   ok('no horizon -> null', G.backtest(trend, 1, 0) === null);
+})();
+
+(function () {
+  let r = 9, high = 0; const rnd = () => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return r / 0x7fffffff; };
+  for (let k = 0; k < 200; k++) if (G.backtest(Array.from({ length: 60 }, () => rnd() * 1000), 12, 3).skill >= 0.15) high++;
+  let found = 0, invented = 0; for (let k = 0; k < 100; k++) { const y = i => 100 + 8 * (rnd() + rnd() + rnd() - 1.5); if (G.clearSeason(Array.from({ length: 36 }, (_, i) => y(i) + 30 * Math.sin(2 * Math.PI * i / 12)), 12)) found++; if (G.clearSeason(Array.from({ length: 36 }, (_, i) => y(i)), 12)) invented++; }
+  ok('a yearly swing is found and not invented', found >= 95 && invented <= 4, found + ' found, ' + invented + ' invented');
+  const steady = []; for (let i = 0; i < 912; i++) { const d = new Date(2022, 0, 1 + i); steady.push({ D: d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear(), V: String(1000) }); }
+  const st = G.timeSeries(steady, 'D', 'V', 'sum', 'dmy', 'month'), sm = G.modelSeries(st, 'sum'), even = G.perDay(st, sm, 'sum').y;
+  ok('month lengths are not a season or an oddity', !G.clearSeason(even, 12) && !G.anomalies(even, 12).length && Math.max(...even) - Math.min(...even) < 1e-6);
+  ok('pure noise does not look predictable', high <= 4, high + ' of 200');
 })();
 
 console.log('\n== seasonal decomposition ==');
@@ -409,13 +420,13 @@ eq('single number -> numeric', G.detectColumnType(['42']).type, 'numeric');
   eq('seasonPeriod month', G.seasonPeriod('month'), 12);
 })();
 
-// rolling anomalies: a spike after a perfectly flat window is flagged (finite z), no false positive on flat data
+// anomalies: a spike after a perfectly flat window is flagged (finite z), no false positive on flat data
 (function () {
   const flat = []; for (let i=0;i<12;i++) flat.push(50); flat.push(5000);
-  const an = G.rollingAnomalies(flat,6,3);
+  const an = G.anomalies(flat,1);
   ok('spike after flat window flagged', an.length===1 && an[0].i===12 && isFinite(an[0].z));
   const truly = []; for (let j=0;j<13;j++) truly.push(50);
-  ok('truly flat data has no false positive', G.rollingAnomalies(truly,6,3).length===0);
+  ok('truly flat data has no false positive', G.anomalies(truly,1).length===0);
 })();
 
 // k-means: degenerate low-cardinality data converges with no empty clusters
@@ -433,6 +444,284 @@ ok('fmtFull keeps sub-1 precision', G.fmtFull(0.004) !== '0');
 ok('fmtCompact no negative zero', G.fmtCompact(-0) === '0' && G.fmtCompact(-0.00000001) === '0');
 ok('fmtFull no negative zero', G.fmtFull(-0) === '0');
 
-console.log('\n=========================');
-console.log('PASS ' + pass + '   FAIL ' + fail);
-process.exit(fail > 0 ? 1 : 0);
+/* ───────── regressions: each of these gave a wrong answer in an earlier version ───────── */
+console.log('\n== regression: numbers ==');
+eq('"12,5" is not 125', G.toNumber('12,5'), null);
+eq('"1.234,56" is not 1.23456', G.toNumber('1.234,56'), null);
+eq('"1,2,3" is a list, not 123', G.toNumber('1,2,3'), null);
+eq('"10 20" is not 1020', G.toNumber('10 20'), null);
+eq('Rs. prefix', G.toNumber('Rs. 1,200'), 1200);
+eq('/- suffix', G.toNumber('Rs 500/-'), 500);
+eq('typographic minus', G.toNumber('\u22125'), -5);
+eq('trailing minus', G.toNumber('500-'), -500);
+eq('dashes as blanks do not hide a number column', G.detectColumnType(['1','2','3','-','4','5','6','-']).type, 'numeric');
+eq('N/A as blank does not hide a number column', G.detectColumnType(['1','2','3','N/A','4','5','6','N/A']).type, 'numeric');
+
+console.log('\n== regression: dates ==');
+eq('2024-01 is a month', G.detectColumnType(['2024-01','2024-02','2024-03']).type, 'date');
+eq('Jan-24 (Excel mmm-yy) is a month', G.detectColumnType(['Jan-24','Feb-24','Mar-24']).type, 'date');
+eq('12-hour times are dates', G.detectColumnType(['1/15/2024 2:30 PM','1/16/2024 9:00 AM']).type, 'date');
+eq('2:30 PM is 14:30', D('01/15/2024 2:30 PM', 'mdy') && D('01/15/2024 2:30 PM', 'mdy').getHours(), 14);
+eq('12:05 AM is 00:05', D('01/15/2024 12:05 AM', 'mdy') && D('01/15/2024 12:05 AM', 'mdy').getHours(), 0);
+eq('trailing junk is not a date', D('15/01/2024 junk', 'dmy'), null);
+(function () {
+  const v = []; for (let d = 0; d < 60; d++) for (let k = 0; k < 200; k++) { const x = new Date(2024, 0, 1 + d); v.push(String(x.getMonth() + 1).padStart(2, '0') + '/' + String(x.getDate()).padStart(2, '0') + '/2024'); }
+  const det = G.detectColumnType(v);
+  eq('month-first dates are recognised even when the 13th comes after thousands of rows', det.order, 'mdy');
+  eq('and no row is lost', v.filter(x => G.parseDateValue(x, det.order) === null).length, 0);
+})();
+eq('financial years are labels, not months', G.detectColumnType(['2009-10','2010-11','2011-12'], 'FY').type, 'categorical');
+
+console.log('\n== regression: calendar ==');
+(function () {
+  const dmy = (y, m, d) => String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0') + '/' + y;
+  const monthly = []; for (let i = 0; i < 24; i++) monthly.push({ D: dmy(2023 + Math.floor(i / 12), i % 12 + 1, 1), V: String(100 + i) });
+  const ts = G.timeSeries(monthly, 'D', 'V', 'sum', 'dmy');
+  eq('monthly figures are charted by month, not week', ts.gran, 'month');
+  eq('and the next period is the next month', new Date(G.stepDate(ts.lastTs, ts.gran, 1)).getMonth() + '/' + new Date(G.stepDate(ts.lastTs, ts.gran, 1)).getFullYear(), '0/2025');
+  const yearly = []; for (let i = 0; i < 10; i++) yearly.push({ D: dmy(2015 + i, 1, 1), V: '1' });
+  eq('yearly figures are charted by year', G.timeSeries(yearly, 'D', 'V', 'sum', 'dmy').gran, 'year');
+  const gap = []; [1, 2, 3, 6, 7, 8].forEach(m => { for (let d = 1; d < 28; d += 2) gap.push({ D: dmy(2020, m, d), V: '10' }); }); for (let m = 1; m <= 12; m++) for (let d = 1; d < 28; d += 9) gap.push({ D: dmy(2022, m, d), V: '10' }, { D: dmy(2021, m, d), V: '10' }, { D: dmy(2023, m, d), V: '10' });
+  const g = G.timeSeries(gap, 'D', 'V', 'sum', 'dmy');
+  eq('months with no rows stay on the axis', g.labels.slice(0, 6), ['Jan \u201920','Feb \u201920','Mar \u201920','Apr \u201920','May \u201920','Jun \u201920']);
+  eq('as zero for a total', g.values[3], 0);
+})();
+
+console.log('\n== regression: aggregation ==');
+(function () {
+  const r = [{ D: '01/01/2024', S: 'A', V: '2500' }, { D: '02/01/2024', S: 'B', V: '2400' }, { D: '03/01/2024', S: 'A', V: '2600' }];
+  eq('a day without trade has no average rate, not a rate of 0', G.timeSeriesGrouped(r, 'D', 'V', 'average', 'dmy', 'S', 6).series.find(s => s.name === 'A').values, [2500, null, 2600]);
+  eq('same for categories', G.categoryAggGrouped([{ C: 'x', S: 'A', V: '5' }, { C: 'y', S: 'B', V: '7' }], 'C', 'V', 'average', 'S').series.find(s => s.name === 'A').values.filter(v => v === null).length, 1);
+  const av = []; for (let i = 0; i < 40; i++) av.push({ C: 'big', S: 'q', V: '1' }); for (let i = 0; i < 3; i++) av.push({ C: 'c' + i, S: 'q', V: String(10 + i) });
+  eq('splitting an average keeps the same bars', G.categoryAggGrouped(av, 'C', 'V', 'average', 'S', 2, 6).labels, G.categoryAgg(av, 'C', 'V', 'average', 2).labels);
+  eq('an average pivot is ordered by the average', G.pivot([{ a: 'A', v: '10' }, { a: 'A', v: '10' }, { a: 'A', v: '10' }, { a: 'B', v: '25' }], 'v', 'average', x => x.a, null, {}).rowKeys, ['B', 'A']);
+  const o = [['Other', 100], ['A', 50], ['B', 20], ['C', 10], ['D', 5]].map(x => ({ D: '01/01/2024', S: x[0], V: String(x[1]) }));
+  eq('a real value called "Other" is not lost when small ones are folded', G.timeSeriesGrouped(o, 'D', 'V', 'sum', 'dmy', 'S', 3).series.reduce((a, s) => a + s.values[0], 0), 185);
+  const fall = []; for (let i = 0; i < 14; i++) fall.push(Math.max(0, 140 - 10 * i));
+  ok('sales falling to zero are not forecast below zero', G.fitForecast(fall, 1, 6).forecast.every(v => v >= 0), G.fitForecast(fall, 1, 6).forecast.join());
+})();
+
+if (!G.readText) { console.log('\nPASS ' + pass + '   FAIL ' + fail + '   (this version has no file reader to test)'); process.exit(1); }
+
+/* ───────────────────── reading files ───────────────────── */
+const cols = t => t.cols.map(c => c.name + ':' + c.type), kinds = t => t.notes.map(n => n.kind + (n.n || ''));
+const col = (t, n) => t.cols.find(c => c.name === n), nums = (t, n) => Array.from(col(t, n).num);
+const sums = txt => { const t = G.readText(txt); return t.cols.filter(c => c.num).map(c => Array.from(c.num).reduce((a, b) => a + (b || 0), 0)); };
+console.log('\n== readText: finding the table ==');
+(function () {
+  let t = G.readText('SHREE TRADERS\nLedger Account\n1-Apr-2024 to 31-Mar-2025\n\nDate,Particulars,Debit\n01/04/2024,Wheat,500\n02/04/2024,Maize,700\nGrand Total,,1200\n');
+  eq('title lines above the header are skipped', cols(t), ['Date:date', 'Particulars:categorical', 'Debit:numeric']);
+  eq('the grand total is not counted twice', nums(t, 'Debit').reduce((a, b) => a + b, 0), 1200);
+  eq('and both are reported', kinds(t), ['totals1', 'skipped3']);
+  eq('subtotals inside the data go too', G.readText('M,D,B\nK,01/01/2024,5\nK,02/01/2024,6\nTotal,,11\nS,01/01/2024,1\nTotal,,1\nGrand Total,,12\n').n, 3);
+  eq('a total line with every cell filled', sums('Mandi,Bags,Amount\nKhanna,1,100\nSamrala,2,200\nGrand Total,3,300\n'), [3, 300]);
+  eq('subtotals the way Excel writes them', sums('Mandi,Date,Amount\nKhanna,01/04/2024,100\nKhanna,02/04/2024,300\nKhanna Total,,400\nSamrala,01/04/2024,600\nSamrala Total,,600\nGrand Total,,1000\n'), [1000]);
+  eq('a sum row with no label', sums('Party,Date,Amount\nA,01/04/2024,100\nB,02/04/2024,200\nC,13/04/2024,300\n,,600\n'), [600]);
+  ['Total Amount', 'G. Total', 'TOTAL RS.', '\u0915\u0941\u0932'].forEach(l => eq('labelled "' + l + '"', sums('Party,Date,Amount\nA,01/04/2024,100\nB,02/04/2024,200\nC,13/04/2024,300\n' + l + ',,600\n'), [600]));
+  eq('a ledger with opening, closing and unlabelled totals', sums('Date,Particulars,Vch Type,Vch No.,Debit,Credit\n1-Apr-24,Opening Balance,,,50000.00,\n3-Apr-24,Sales A/c,Sales,1,120000.00,\n9-Apr-24,HDFC Bank,Receipt,4,,100000.00\n15-Apr-24,Sales A/c,Sales,7,80000.00,\n20-Apr-24,HDFC Bank,Receipt,9,,60000.00\n,,,,250000.00,160000.00\n,Closing Balance,,,,90000.00\n,,,,250000.00,250000.00\n'), [250000, 160000]);
+  eq('total lines in columns with units, Dr or decimal commas', [sums('P,W\nA,25 qtl\nB,30 qtl\nTotal,55 qtl\n'), sums('P,Amt\nA,"1,200.00 Dr"\nB,800.00 Dr\nTotal,"2,000.00 Dr"\n'), sums('P;X;Preis\nA;x;1.234,56\nB;y;2.500,19\nTotal;;3.734,75\n')], [[55], [2000], [3734.75]]);
+  eq('a table of only numbers with its sum at the end', sums('a,b\n10,100\n20,150\n30,120\n60,370\n'), [60, 370]);
+  eq('carried and brought forward', sums('Date,Item,Amt\n01/01/2024,a,100\n02/01/2024,b,200\n,Carried Forward,300\n,Brought Forward,300\n03/01/2024,c,400\n,Total,700\n'), [700]);
+  eq('an average line', sums('P,D,A\nA,01/01/2024,100\nB,02/01/2024,200\nC,03/01/2024,330\nAverage,,210\n'), [630]);
+  eq('Total Energies is a company, even with small figures', G.readText('Date,Station,Amount_Lakh\n01/01/2024,HP,0.67\n02/01/2024,Essar,0.38\n03/01/2024,Total Energies,0.54\n').n, 3);
+  eq('close is not equal: figures have to match to the decimals shown', (t => [t.n, kinds(t)])(G.readText('Party,Kilolitres\nA,0.2\nB,0.3\nTotal,0.9\n')), [3, ['unsure1']]);
+  eq('closing stock entered as ordinary rows stays', G.readText('Type,Bags\nPurchase,43\nClosing Balance,90\nPurchase,44\nSale,33\nClosing Balance,71\nPurchase,12\n').n, 6);
+  (function () { // names with "Total" in them and small numbers: the hard case for telling lines apart
+    let r = 23, lost = 0; const I = n => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return Math.floor(r / 0x7fffffff * n); };
+    for (let k = 0; k < 600; k++) { const L = [['Station,Vehicles', 'Date,Station,Kilolitres', 'Date,Party,Payment,Amount'][k % 3]], n = 20 + I(80); for (let i = 0; i < n; i++) L.push([[['HP', 'Total Energies', 'Shell'][I(3)], 1 + I(5)], ['1/1/2024', ['HP', 'Total Energies'][I(2)], ((50 + I(850)) / 1000).toFixed(3)], ['1/1/2024', 'P' + I(9), ['Part', 'Total'][I(2)], 1000 * (1 + I(50))]][k % 3].join()); if (G.readText(L.join('\n')).n !== n) lost++; }
+    ok('600 tables full of the word Total lose no rows', lost <= 1, lost + ' tables');
+  })();
+  eq('a party called Total with a blank cell stays', G.readText('Party,Date,Item,Amount\nIndian Oil,01/04/2024,Diesel,100\nTotal,02/04/2024,,200\nHP,13/04/2024,Diesel,300\n').n, 3);
+  eq('a sale marked Payment = Total stays', G.readText('Date,Party,Payment,Rate,Amount\n01/04/2024,A,Part,20,100\n02/04/2024,B,Total,,200\n13/04/2024,C,Part,20,300\n').n, 3);
+  eq('a total that does not add up is kept and mentioned', (t => [t.n, kinds(t)])(G.readText('Mandi,Amount\nKhanna,100\nSamrala,200\nTotal,999\n')), [3, ['unsure1']]);
+  (function () { // ordinary tables with blanks must not lose rows, however small the numbers
+    let r = 11, lost = 0; const I = n => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return Math.floor(r / 0x7fffffff * n); };
+    for (let k = 0; k < 3000; k++) { const L = ['Party,Date,Bags,Amount'], n = 3 + I(25); for (let i = 0; i < n; i++) L.push([['Khanna', 'Garg', 'Sidhu', ''][I(4)], I(12) ? (1 + I(28)) + '/04/2024' : '', 1 + I(50), 1 + I(50)].join()); if (G.readText(L.join('\n')).n !== n) lost++; }
+    ok('3,000 random tables with blanks lose no rows', lost <= 6, lost + ' tables');
+  })();
+  eq('keepTotals keeps them', G.readText('M,D,B\nK,01/01/2024,5\nK,02/01/2024,6\nTotal,,11\n', { keepTotals: true }).n, 3);
+  eq('a category really called Total stays', G.readText('Shop,Kind,Amt\nS1,Total,5\nS1,Other,7\nS2,Total,1\n').n, 3);
+  t = G.readText('\tJan\tFeb\nWheat\t10\t20\nMaize\t30\t40');
+  eq('a blank corner cell does not shift the headers', [cols(t), nums(t, 'Jan')], [['Column 1:categorical', 'Jan:numeric', 'Feb:numeric'], [10, 30]]);
+  eq('years across the top are headers', cols(G.readText('Region,2021,2022\nN,5,6\nS,1,2\n')), ['Region:categorical', '2021:numeric', '2022:numeric']);
+  t = G.readText('2024-01-01,Khanna,100\n2024-01-02,Samrala,120\n2024-01-03,Khanna,90\n');
+  eq('a file without a header keeps its first row', [t.n, kinds(t)], [3, ['noheader']]);
+  eq('repeated headers get their own names', G.readText('a,a,b\n1,2,3\n').cols.map(c => c.name), ['a', 'a (2)', 'b']);
+  eq('__proto__ and constructor are ordinary column names', G.readText('__proto__,constructor\n1,x\n2,y\n').cols.map(c => c.distinct), [2, 2]);
+  eq('cells beyond the header are kept', G.readText('Name,Amt\nA,1,x\nB,2\n').cols.length, 3);
+  eq('stray spaces do not split a category', col(G.readText('M,V\nKhanna,1\nKhanna ,2\n Khanna,3\n'), 'M').distinct, 1);
+  eq('header only -> nothing to show', G.readText('Date,Mandi\n'), null);
+  eq('empty text -> nothing to show', G.readText('\n\n'), null);
+})();
+console.log('\n== readText: formats ==');
+(function () {
+  let t = G.readText('Datum;Preis\n01.02.2024;1.234,56\n15.02.2024;999,10\n');
+  eq('semicolons and decimal commas', nums(t, 'Preis'), [1234.56, 999.1]);
+  eq('one mistyped comma does not turn thousands into decimals', (c => [Array.from(c.num).reduce((a, v) => a + (v || 0), 0), c.bad])(col(G.readText('Amount,x\n"1,200",a\n"3,500",b\n"12,750",c\n"9,000",e\n"8,000",f\n"7,000",g\n"2,50",d\n'), 'Amount')), [41450, 1]);
+  eq('one pasted column of lakh amounts is one column', nums(G.readText('Amount\n1,23,456\n2,34,567\n1,24,211'), 'Amount'), [123456, 234567, 124211]);
+  eq('lakh and crore in words', nums(G.readText('k,W\na,1.5 lakh\nb,30000\nc,2 crore\n'), 'W'), [150000, 30000, 20000000]);
+  eq('a unit after every number', nums(G.readText('k,W\na,25 qtl\nb,30 qtl\nc,12.5 qtl\n'), 'W'), [25, 30, 12.5]);
+  eq('a column that is only mostly numbers says why it stayed text', (c => [c.type, c.nearly, c.badSample])(col(G.readText('k,W\n' + Array.from({ length: 10 }, (_, i) => 'a,' + (i % 5 ? i : 'tba')).join('\n')), 'W')), ['categorical', 2, 'tba']);
+  eq('a stray quote does not swallow the rows after it', G.readText('a,b,c\n"Wheat,100,x\nMaize,200,y\n5" pipe,400,w\nIron,500,v\n').n, 4);
+  eq('nor one whose partner ends a cell further down', sums('a,b\n"Wheat,100\nMaize,200\nPaddy,300\nPipe 5",500\nIron,400\n'), [1500]);
+  eq('while an address over two lines is one cell', G.readText('Party,Address,Amt\nA,"12, MG Road\nLudhiana, Punjab",5\nB,"x\ny" ,6\n').n, 2);
+  eq('lot numbers and street addresses are not amounts', cols(G.readText('Lot,Addr\n2301KH,12 street\n2302KH,14 street\n')).map(c => c.split(':')[1]), ['categorical', 'categorical']);
+  eq('1 bag, 2 bags', nums(G.readText('k,B\na,1 bag\nb,2 bags\n'), 'B'), [1, 2]);
+  eq('one damaged byte does not garble the rupee signs', G.decodeBytes(new Uint8Array([...Buffer.from('Caf'), 0xe9, ...Buffer.from(' \u20b9100 \u20b9200')])), 'Caf\ufffd \u20b9100 \u20b9200');
+  eq('column names from Object.prototype', G.readText('driver,constructor,toString\na,Red,1\nb,Blue,2\n').cols.map(c => c.type), ['categorical', 'categorical', 'numeric']);
+  eq('names that count things are not ids, and "this year" is not a year', cols(G.readText('Bags (No.),Bags No,Item Code,Sales this year\n50,60,101,1950\n51,61,102,2100\n')).map(c => c.split(':')[1]), ['numeric', 'numeric', 'categorical', 'numeric']);
+  eq('merged cells in a web table', nums(G.readText('<table><tr><th>Date</th><th>Party</th><th>Amt</th></tr><tr><td rowspan=2>01/02/2024</td><td>A</td><td>100</td></tr><tr><td>B</td><td>300</td></tr><tr><td>02/02/2024</td><td>C</td><td>200</td></tr></table>'), 'Amt'), [100, 300, 200]);
+  eq('Excel 2003 XML', cols(G.readText('<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="a"><Table><Row><Cell><Data ss:Type="String">Date</Data></Cell><Cell ss:Index="3"><Data ss:Type="String">Amt</Data></Cell></Row><Row><Cell><Data ss:Type="DateTime">2024-04-01T00:00:00.000</Data></Cell><Cell ss:Index="3"><Data ss:Type="Number">5</Data></Cell></Row></Table></Worksheet></Workbook>')), ['Date:date', 'Amt:numeric']);
+  eq('ledger Dr / Cr signs', nums(G.readText('P,Bal\nA,"1,200.00 Dr"\nB,500 Cr\nC,"2,000 Dr"\n'), 'Bal'), [1200, -500, 2000]);
+  eq('a balance that is always Cr is still a ledger', nums(G.readText('P,Balance\nA,"1,200.00 Cr"\nB,500.00 Cr\n'), 'Balance'), [-1200, -500]);
+  eq('but "1,250 Cr" elsewhere may be crore, so it stays text', cols(G.readText('Company,Market cap\nA,"1,250 Cr"\nB,900 Cr\n'))[1], 'Market cap:categorical');
+  eq('ids, phones and pin codes are labels, a year is a date', cols(G.readText('Bill No,Mobile,PIN Code,Year,Amt\n101,9876543210,141401,2023,10\n102,9876543211,141402,2024,20\n')), ['Bill No:categorical', 'Mobile:categorical', 'PIN Code:categorical', 'Year:date', 'Amt:numeric']);
+  eq('quotes, commas and line breaks inside cells', G.readText('a,b\n"x, ""y""\nz",1\n').cols[0].dict[1], 'x, "y"\nz');
+  eq('an unclosed quote does not swallow the file', G.readText('a,b\n"x,1\ny,2\nz,3\n').n, 3);
+  eq('old Mac line ends', G.readText('a,b\r1,2\r3,4').n, 2);
+  eq('sep= line', G.readText('sep=;\na;b\n1;2\n').cols.length, 2);
+  eq('a web page saved as .xls', cols(G.readText('<html><table><tr><th>Date</th><th>Amt</th></tr><tr><td>01/02/2024</td><td>1,200</td></tr></table>')), ['Date:date', 'Amt:numeric']);
+  const u16 = new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('N\u0930', 'utf16le')]));
+  eq('UTF-16 text', G.decodeBytes(u16).replace('\uFEFF', ''), 'N\u0930');
+  eq('Windows-1252 text', G.decodeBytes(new Uint8Array([67, 97, 102, 0xe9])), 'Caf\u00e9');
+  const c = col(G.readText('A\n5\n6\n7\n8\n9\n10\n11\noops\n'), 'A');
+  eq('cells that do not fit the type are counted', [c.type, c.bad, c.badSample], ['numeric', 1, 'oops']);
+  eq('a type can be forced', G.buildColumn('A', ['', '01/02/2024'], new Int32Array([1]), { type: 'date', order: 'mdy' }).ts[1], new Date(2024, 0, 2).getTime());
+})();
+
+/* ───────────────────── filters, sorting, export ───────────────────── */
+console.log('\n== filters, search, sort, CSV out ==');
+(function () {
+  const t = G.readText('M,V,D\nKhanna,5,01/01/2024\nSamrala,,02/01/2024\nKhanna,9,03/01/2024\nDoraha,7,04/01/2024\n'), M = col(t, 'M'), all = Array.from(M.dict, (s, i) => i ? 1 : 0);
+  const only = Uint8Array.from(M.dict, s => s === 'Khanna' ? 1 : 0), rowsOf = f => Array.from(G.filterRows(t, f));
+  eq('filters on several columns apply together', rowsOf([{ col: 'M', allow: only }, { col: 'V', min: 6, max: 10 }]), [2]);
+  eq('date range', rowsOf([{ col: 'D', from: new Date(2024, 0, 2).getTime(), to: new Date(2024, 0, 3).getTime() }]), [1, 2]);
+  eq('the ends of a range belong to it', rowsOf([{ col: 'V', min: 5, max: 9 }]), [0, 2, 3]);
+  eq('no filters -> every row', rowsOf([]), [0, 1, 2, 3]);
+  const sel = G.filterRows(t, []);
+  eq('blanks sort last both ways', [1, -1].map(d => Array.from(G.sortRows(sel, col(t, 'V'), d))), [[0, 3, 2, 1], [2, 3, 0, 1]]);
+  eq('text sorts like a person would', (x => Array.from(G.sortRows(G.filterRows(x, []), x.cols[0], 1), r => x.cols[0].dict[x.cols[0].codes[r]]))(G.readText('A,B\nlot 10,1\nLot 2,1\nlot 1,1\n')), ['lot 1', 'Lot 2', 'lot 10']);
+  eq('search', Array.from(G.searchRows(t, sel, 'KHAN')), [0, 2]);
+  eq('negative numbers leave as numbers', G.toCsv(['a'], [['-5'], [-7.5], ['-\u20b91,200'], ['-']]), 'a\r\n-5\r\n-7.5\r\n"-\u20b91,200"\r\n-');
+  eq('a negative weight is not a formula', G.toCsv(['a'], [['-5 kg']]), 'a\r\n-5 kg');
+  eq('formulas are defused', G.toCsv(['a'], [['=1+1'], ['+cmd|x'], ['@x'], ['-1+cmd']]), "a\r\n'=1+1\r\n'+cmd|x\r\n'@x\r\n'-1+cmd");
+  const again = G.readText(G.toCsv(t.cols.map(c => c.name), Array.from(sel).map(r => t.cols.map(c => c.dict[c.codes[r]]))));
+  eq('what goes out comes back the same', [cols(again), nums(again, 'V').map(v => isNaN(v) ? null : v)], [cols(t), [5, null, 9, 7]]);
+})();
+
+/* ───────────────────── what changed ───────────────────── */
+console.log('\n== change drivers and price against volume ==');
+(function () {
+  const lines = ['Mandi,Crop,Bags,Rate_per_Qtl,Amount']; for (let i = 0; i < 40; i++) { const b = 100 + (i * 37) % 90, r = 2000 + (i * 53) % 300; lines.push([i % 2 ? 'Khanna' : 'Samrala', i % 3 ? 'Wheat' : 'Maize', b, r, b * r / 2].join()); }
+  const t = G.readText(lines.join('\n')), v = G.tableView(t, null), P = G.findProduct(v, ['Bags', 'Rate_per_Qtl', 'Amount']), half = r => r < 20 ? 0 : 1;
+  eq('finds amount = bags x rate', [P.total, P.qty, P.rate, +P.k.toFixed(3)], ['Amount', 'Bags', 'Rate_per_Qtl', 0.5]);
+  const c = G.changeBy(v, v.num('Amount'), 'Mandi', half), pv = G.priceVolume(v, P, half);
+  ok('parts add up to the change', Math.abs(c.items.reduce((a, x) => a + x.delta, 0) - c.delta) < 1e-6);
+  ok('price and volume add up to the change', Math.abs(pv.volume + pv.price - c.delta) < 1e-6);
+  eq('no product where there is none', G.findProduct(G.tableView(G.readText('Bags,Rate,X\n' + Array.from({ length: 30 }, (_, i) => [i + 1, 5 + i % 7, i * i % 11 + 3].join()).join('\n')), null), ['Bags', 'Rate', 'X']), null);
+  eq('rates are averaged, amounts are added', ['Rate_per_Qtl', 'Prices', 'Moisture %', 'avgTemp', 'Rs/Qtl', 'Amount', 'Bags', 'Separate', 'Loading/Unloading', 'Amount/Rs'].map(G.measureKind), ['rate', 'rate', 'rate', 'rate', 'rate', 'sum', 'sum', 'sum', 'sum', 'sum']);
+  const roles = (head, rows, names) => { const t = G.readText(head + '\n' + rows.map(r => r.join()).join('\n')), v = G.tableView(t, null), all = t.cols.filter(c => c.num).map(c => c.name); return names.map(n => G.isRunning(v, n, all)); };
+  let q = 5; const I = (a, b) => { q = (Math.imul(q, 1103515245) + 12345) & 0x7fffffff; return a + Math.floor(q / 0x7fffffff * (b - a + 1)); };
+  let bal = 0; const bank = Array.from({ length: 40 }, () => { const x = I(1, 900) * 10, into = I(0, 1); bal += into ? x : -x; return [into ? x : '', into ? '' : x, bal]; });
+  eq('a bank balance is recognised, money in and out are not', roles('In,Out,Balance', bank, ['Balance', 'In', 'Out']), [true, false, false]);
+  eq('also with the newest entry first', roles('In,Out,Balance', bank.slice().reverse(), ['Balance']), [true]);
+  const bills = f => Array.from({ length: 60 }, () => { const a = I(1, 90) * 100, d = f(a); return [a, d, a - d]; });
+  eq('what is still owed on each bill is not a running balance', roles('Invoice,Received,Balance', bills(a => I(0, 9) < 7 ? a : 100 * I(0, a / 100)), ['Invoice', 'Received', 'Balance']), [false, false, false]);
+  eq('nor is an occasional discount', roles('Amount,Discount,Net', bills(() => I(0, 4) ? 0 : 10 * I(1, 9)), ['Amount', 'Discount', 'Net']), [false, false, false]);
+  eq('nor is a discount among other charges', roles('Amount,Discount,Freight,Net', Array.from({ length: 90 }, () => { const a = I(10, 90) * 100, d = I(0, 3) ? 0 : 10 * I(1, 9), f = I(0, 3) ? 0 : 5 * I(1, 9); return [a, d, f, a - d + f]; }), ['Discount', 'Freight', 'Net']), [false, false, false]);
+  eq('nor are survey answers', roles('Q1,Q2,Q3,Q4', Array.from({ length: 80 }, () => [I(1, 5), I(1, 5), I(1, 5), I(1, 5)]), ['Q1', 'Q2', 'Q3', 'Q4']), [false, false, false, false]);
+})();
+
+console.log('\n== partial periods, closed days, gaps ==');
+(function () {
+  const days = (from, n, skip) => { const o = []; for (let i = 0; i < n; i++) { const d = new Date(from[0], from[1], from[2] + i); if (skip && d.getDay() === skip - 1) continue; o.push({ D: d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(), V: '10' }); } return o; };
+  let ts = G.timeSeries(days([2024, 0, 1], 130), 'D', 'V', 'sum', 'dmy', 'month');
+  eq('a month the data stops inside is marked incomplete', [ts.partialFirst, ts.partialLast], [false, true]);
+  eq('and is left out of what the forecast learns from', G.modelSeries(ts, 'sum'), { y: [310, 290, 310, 300], cut: 1, from: 0 });
+  ts = G.timeSeries(days([2024, 0, 1], 366), 'D', 'V', 'sum', 'dmy', 'month');
+  eq('full months are not', [ts.partialFirst, ts.partialLast], [false, false]);
+  ts = G.timeSeries(days([2024, 0, 1], 36), 'D', 'V', 'sum', 'dmy', 'month');
+  eq('with only two months, the short one is still recognised', [ts.partialFirst, ts.partialLast], [false, true]);
+  ts = G.timeSeries([{ D: '01/01/2024', V: '5' }, { D: '01/02/2024', V: '6' }], 'D', 'V', 'sum', 'dmy', 'month');
+  eq('a month four days short is not complete', G.timeSeries(days([2024, 0, 1], 56), 'D', 'V', 'sum', 'dmy', 'month').partialLast, true);
+  eq('two monthly figures are both complete', [ts.partialFirst, ts.partialLast], [false, false]);
+  ts = G.timeSeries(days([2024, 0, 27], 126), 'D', 'V', 'sum', 'dmy', 'month');
+  eq('a part month at the start is not forecast from either', [G.modelSeries(ts, 'sum').from, G.modelSeries(ts, 'sum').y[0]], [1, 290]);
+  eq('1924 and 2024 are different years', G.pivot([{ D: '01/01/1924', V: '1' }, { D: '01/01/2024', V: '2' }], 'V', 'sum', null || (r => new Date(G.parseDateValue(r.D, 'dmy')).getFullYear()), null, {}).rowKeys.length + G.dateKeys(G.tableView(G.readText('D,V\n01/01/1924,1\n01/01/2024,2\n'), null), 'D', 'dmy', 'month').labels.filter(l => l !== '(blank)').length, 4);
+  ts = G.timeSeries(days([2024, 0, 1], 60, 1), 'D', 'V', 'sum', 'dmy', 'day'); // closed on Sundays
+  eq('a weekly day off is not a gap', [ts.closed, ts.period, ts.values.every(v => v === 10)], [[3], 6, true]);
+  eq('and the forecast skips it too', G.futureLabels(ts, 2), ['1 Mar \u201924', '2 Mar \u201924']);
+  eq('averages bridge a gap', G.modelSeries({ values: [1, null, null, 4, null], partialLast: false }, 'average').y, [1, 2, 3, 4, 4]);
+  eq('financial year runs April to March', [G.bucketLabel(new Date(2025, 2, 31).getTime(), 'fy'), G.bucketLabel(new Date(2025, 3, 1).getTime(), 'fy')], ['FY 2024-25', 'FY 2025-26']);
+  const bad = []; ['hour', 'day', 'week', 'month', 'quarter', 'year'].forEach(g => { for (let i = -4000; i < 30000; i += 97) { const t = new Date(1970, 0, 1 + i, 13, 5).getTime(), k = G.bucketIndex(t, g), s = G.bucketStart(k, g); if (!(s <= t && G.bucketIndex(s, g) === k && G.stepDate(s, g, 1) > t)) bad.push(g + i); } });
+  eq('every moment falls inside its own bucket, 1959 to 2052', bad.slice(0, 3), []);
+})();
+
+console.log('\n== histogram bins, anomalies ==');
+(function () {
+  const h = G.histogram([1, 2, 2, 3, 3, 3, 4, 4, 5]);
+  eq('ratings 1 to 5 get five whole-number bins', [h.labels, h.counts], [['1', '2', '3', '4', '5'], [1, 2, 3, 2, 1]]);
+  const e = G.histogram([0.13, 0.71, 1.9, 2.2, 3.8]).edges; ok('edges are round numbers', e.every(x => Math.abs(x * 1000 - Math.round(x * 1000)) < 1e-6), e.join());
+  let r = 7; const rnd = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x7fffffff; };
+  const up = Array.from({ length: 60 }, (_, i) => 100 + 4 * i + 10 * (rnd() - 0.5)); up[30] += 60;
+  eq('a spike on a trend is the only thing flagged', G.anomalies(up, 1).map(a => a.i), [30]);
+})();
+
+/* ───────────────────── Excel ───────────────────── */
+console.log('\n== Excel workbooks ==');
+const zlib = require('zlib');
+function zip(files, store) { // smallest zip that Excel itself would accept
+  const parts = [], dir = []; let at = 0;
+  Object.keys(files).forEach(name => {
+    const raw = Buffer.from(files[name]), body = store ? raw : zlib.deflateRawSync(raw), n = Buffer.from(name), h = Buffer.alloc(30), d = Buffer.alloc(46);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(store ? 0 : 8, 8); h.writeUInt32LE(body.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(n.length, 26);
+    d.writeUInt32LE(0x02014b50, 0); d.writeUInt16LE(store ? 0 : 8, 10); d.writeUInt32LE(body.length, 20); d.writeUInt32LE(raw.length, 24); d.writeUInt16LE(n.length, 28); d.writeUInt32LE(at, 42);
+    parts.push(h, n, body); dir.push(d, n); at += 30 + n.length + body.length;
+  });
+  const end = Buffer.alloc(22), dl = Buffer.concat(dir).length; end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(dl, 12); end.writeUInt32LE(at, 16);
+  return new Uint8Array(Buffer.concat(parts.concat(dir, end)));
+}
+const book = store => zip({
+  'xl/workbook.xml': '<workbook xmlns:r="x"><sheets><sheet name="Hidden" sheetId="1" state="hidden" r:id="rId1"/><sheet name="Apr &amp; May" sheetId="2" r:id="rId2"/><sheet name="Rates" sheetId="3" r:id="rId3"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/><Relationship Target="worksheets/sheet2.xml" Id="rId2" Type="t"/><Relationship Id="rId3" Type="t" Target="/xl/worksheets/sheet3.xml"/></Relationships>',
+  'xl/sharedStrings.xml': '<sst><si><t>Date</t></si><si><r><t>Man</t></r><r><t xml:space="preserve">di</t></r></si><si><t>Amount</t></si><si><t>Paid</t></si><si><t>Garg &amp; Sons</t></si><si><t>Khanna</t></si></sst>',
+  'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="dd\\-mmm\\-yy"/><numFmt numFmtId="165" formatCode="&quot;Rs. &quot;#,##0"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="9"/></cellXfs></styleSheet>',
+  'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
+  'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c></row>' +
+    '<row r="2"><c r="A2" s="1"><v>45383</v></c><c r="B2" t="s"><v>4</v></c><c r="C2" s="2"><f>1+1</f><v>0.30000000000000004</v></c><c r="D2" s="3"><v>0.14</v></c></row>' +
+    '<row r="3"><c r="A3" s="1"><v>45384.5</v></c><c r="B3" t="s"><v>5</v></c><c r="C3" s="2"/><c r="D3" s="3"><v>1</v></c></row>' +
+    '<row r="4"><c r="A4" s="1"><v>45385</v></c><c r="B4" t="inlineStr"><is><t>Doraha</t></is></c><c r="C4" t="e"><v>#N/A</v></c></row></sheetData></worksheet>',
+  'xl/worksheets/sheet3.xml': '<x:worksheet><x:sheetData><x:row><x:c t="str"><x:v>Crop</x:v></x:c><x:c t="str"><x:v>MSP</x:v></x:c></x:row><x:row><x:c t="str"><x:v>Wheat</x:v></x:c><x:c><x:v>2275</x:v></x:c></x:row></x:sheetData></x:worksheet>'
+}, store);
+(async function () {
+  for (const store of [false, true]) {
+    const r = await G.readFile(book(store)), t = r.table;
+    eq('visible sheets only, first one opened (' + (store ? 'stored' : 'deflated') + ')', [r.sheets, r.sheet], [['Apr & May', 'Rates'], 'Apr & May']);
+    eq('column types', cols(t), ['Date:date', 'Mandi:categorical', 'Amount:numeric', 'Paid:numeric']);
+    eq('dates come from the cell style', col(t, 'Date').dict.slice(1), ['2024-04-01', '2024-04-02 12:00:00', '2024-04-03']);
+    eq('text, rounding noise, percent and #N/A', [col(t, 'Mandi').dict.slice(1), col(t, 'Amount').dict.slice(1), col(t, 'Paid').dict.slice(1), col(t, 'Amount').bad], [['Garg & Sons', 'Khanna', 'Doraha'], ['0.3', '#N/A'], ['14%', '100%'], 0]);
+  }
+  eq('another sheet, with prefixed tags and no cell references', cols((await G.readFile(book(), { sheet: 'Rates' })).table), ['Crop:categorical', 'MSP:numeric']);
+  const says = async b => { try { await G.readFile(new Uint8Array(b)); return 'read it'; } catch (e) { return e.friendly ? 'friendly' : 'raw: ' + e.message; } };
+  eq('damaged, old .xls and PDF files get a plain explanation', [await says(Buffer.from('PK\x03\x04 nothing useful in here at all')), await says([0xd0, 0xcf, 0x11, 0xe0, 1, 1, 1, 1, 1, 1]), await says(Buffer.from('%PDF-1.7')), await says(zip({ 'a.txt': 'hi' }))], ['friendly', 'friendly', 'friendly', 'friendly']);
+
+  const sheet = (body, tail) => zip({ 'xl/workbook.xml': '<workbook><sheets><sheet name="S" r:id="r1"/></sheets></workbook>', 'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>', 'xl/worksheets/sheet1.xml': '<worksheet><sheetData>' + body + '</sheetData>' + (tail || '') + '</worksheet>' });
+  const s = (r, v) => '<c r="' + r + '" t="str"><v>' + v + '</v></c>', n = (r, v) => '<c r="' + r + '"><v>' + v + '</v></c>';
+  const m = (await G.readFile(sheet('<row r="1">' + s('A1', 'Date') + s('B1', 'Party') + s('C1', 'Amt') + '</row><row r="2">' + s('A2', '01/02/2024') + s('B2', 'A') + n('C2', 100) + '</row><row r="3" hidden="1"><c r="A3"/>' + s('B3', 'B') + '<c r="C3"><f>1+1</f></c></row>', '<mergeCells><mergeCell ref="A2:A3"/><mergeCell ref="C2:C3"/></mergeCells>'))).table;
+  eq('a merged date covers its rows, a merged amount counts once', [Array.from(col(m, 'Date').codes), nums(m, 'Amt').map(v => isNaN(v) ? null : v)], [[1, 1], [100, null]]);
+  eq('merged, hidden and unsaved cells are reported', kinds(m), ['merged1', 'hidden1', 'unsaved1']);
+
+  console.log('\n== hostile files finish quickly ==');
+  const quick = async (label, f) => { const t = Date.now(); try { await f(); } catch (e) { if (!e.friendly) { ok(label, false, e.message); return; } } ok(label, Date.now() - t < 4000, (Date.now() - t) + ' ms'); };
+  await quick('80,000 unclosed cells', () => G.readFile(sheet('<row>' + '<c>'.repeat(80000))));
+  await quick('a cell reference beyond any sheet', () => G.readFile(sheet('<row r="1"><c r="ZZZZZ1"><v>1</v></c>' + n('A1', 1) + '</row>')));
+  await quick('one stray cell in the last column', () => G.readFile(sheet(Array.from({ length: 5000 }, (_, i) => '<row r="' + (i + 1) + '">' + s('A' + (i + 1), i ? 'x' + i % 9 : 'Name') + (i ? n('B' + (i + 1), i) : s('B1', 'Amt')) + (i === 4 ? n('XFD5', 7) : '') + '</row>').join(''))));
+  await quick('80,000 comment marks in a web page', () => G.readText('<table>' + ('<!' + '--').repeat(80000)));
+  await quick('100,000 unfinished tags', () => G.readText('<table>' + '<tr'.repeat(100000)));
+  await quick('a cell with 80,000 spaces', () => G.readText('a,b\n1' + ' '.repeat(80000) + 'x,2\n01/01/2024 10:00' + ' '.repeat(20000) + 'x,4\n'));
+  await quick('numbers near the limit', () => { const t = G.readText('a,b\n1e308,x\n-1e308,y\n5,z\n6,z\n'); G.histogram(col(t, 'a').num || []); });
+
+  console.log('\n=========================');
+  console.log('PASS ' + pass + '   FAIL ' + fail);
+  process.exit(fail > 0 ? 1 : 0);
+})();

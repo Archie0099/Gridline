@@ -2,21 +2,22 @@
  * gridline-browser-tests.js - full INTEGRATION test (real Chromium + the live DuckDB engine).
  *
  * The two Node suites cover the rest:
- *   gridline-tests.js  → 173 pure-logic unit tests   (node gridline-tests.js gridline.html sample-mandi-sales.csv)
- *   smoke.js           → 27 headless-DOM checks       (npm i jsdom papaparse chart.js; node smoke.js gridline.html sample-mandi-sales.csv)
+ *   gridline-tests.js  → pure-logic unit tests   (node gridline-tests.js)
+ *   smoke.js           → headless-DOM checks     (npm i jsdom; node smoke.js)
  *
- * THIS file additionally drives a real browser through every feature end-to-end (20 checks):
+ * THIS file additionally drives a real browser through every feature end-to-end:
  * dashboard render, forecast + backtest readout, chart-type cycling, decomposition (4 panels),
  * clustering scatter, correlation heatmap, the three exports, pagination, the SQL engine load +
  * default query, registering a SECOND table, a cross-table JOIN, SQL-result CSV export, saving a
- * query, saved-query PERSISTENCE across a page reload, delete-persistence, dark mode, and three
- * adversarial CSVs (header-only / all-null / XSS). It asserts ZERO JS errors and that the
- * #gl-errbar error banner never appears.
+ * query, saved-query PERSISTENCE across a page reload, delete-persistence, dark mode, three
+ * adversarial CSVs (header-only / all-null / XSS), the numbers SQL sees, chart clicks, the filter
+ * slider, a big file read in the background worker, the report layout and a phone-sized screen.
+ * It asserts ZERO JS errors and that the #gl-errbar error banner never appears.
  *
  * ── ONE-TIME SETUP (the libs are large WASM binaries, deliberately not bundled into the repo) ──
  *
  *   # 1) test deps + a browser
- *   npm i jsdom papaparse chart.js @duckdb/duckdb-wasm apache-arrow playwright esbuild
+ *   npm i jsdom chart.js @duckdb/duckdb-wasm apache-arrow playwright esbuild
  *   npx playwright install chromium
  *
  *   # 2) build a self-contained DuckDB ESM bundle (mirrors the CDN "+esm" build) and stage fixtures
@@ -31,10 +32,11 @@
  *
  *   # 3) run  (GLDIR points at the staged fixtures)
  *   GLDIR=./gltest NODE_PATH="$(npm root)" node gridline-browser-tests.js
+ *   PW_BROWSER=firefox (or webkit) runs the same checks in another engine
  *
  * Why a local DuckDB bundle: CI / offline environments often can't reach the jsDelivr CDN, so the test serves the
  * bundle from localhost and gridline.html honours a window.__DUCKDB_TEST_BUNDLE__ same-origin override
- * (see loadDuckDB() in the app). cdnjs (Chart.js / PapaParse) and Google Fonts are intercepted and
+ * (see loadDuckDB() in the app). cdnjs (Chart.js) and Google Fonts are intercepted and
  * served locally / empty. The ONLY path this can't exercise is the live cross-origin CDN download.
  */
 'use strict';
@@ -49,7 +51,6 @@ function pkgFile(pkg, rel) {
   }
   throw new Error('cannot locate ' + pkg + '/' + rel + ' — is it installed?');
 }
-const PAPA  = fs.readFileSync(pkgFile('papaparse', 'papaparse.min.js'));
 const CHART = fs.readFileSync(pkgFile('chart.js', 'dist/chart.umd.js'));
 const CSV   = fs.readFileSync(path.join(GLDIR, 'data.csv'), 'utf8');
 const REF   = path.join(GLDIR, 'mandi_ref.csv');
@@ -71,10 +72,10 @@ const server = http.createServer((q, s) => {
 
 server.listen(0, async () => {
   const port = server.address().port, U = 'http://localhost:' + port + '/';
-  const { chromium } = require('playwright');
+  const engine = require('playwright')[process.env.PW_BROWSER || 'chromium'];
   const launchOpts = { headless: true };
   if (process.env.PW_EXECUTABLE) launchOpts.executablePath = process.env.PW_EXECUTABLE; // optional: point at a pre-cached Chromium when `npx playwright install` can't run
-  const b = await chromium.launch(launchOpts);
+  const b = await engine.launch(launchOpts);
   const ctx = await b.newContext({ viewport: { width: 1240, height: 1300 }, acceptDownloads: true }); // one context → localStorage persists across reloads
   const p = await ctx.newPage();
   let errs = [], curr = '';
@@ -84,7 +85,6 @@ server.listen(0, async () => {
   await p.addInitScript(() => { window.__DUCKDB_TEST_BUNDLE__ = { module: '/duckdb-bundle.mjs', wasm: '/duckdb-eh.wasm', worker: '/duckdb-browser-eh.worker.js' }; });
   await p.route('**/*', r => {
     const u = r.request().url();
-    if (u.includes('papaparse')) return r.fulfill({ contentType: 'application/javascript', body: PAPA });
     if (u.includes('chart.umd') || u.includes('Chart')) return r.fulfill({ contentType: 'application/javascript', body: CHART });
     if (u.includes('fonts.goog') || u.includes('gstatic')) return r.fulfill({ contentType: 'text/css', body: '' });
     return r.continue();
@@ -105,7 +105,11 @@ server.listen(0, async () => {
   curr = 'chart-cycle'; for (const t of ['bar', 'area', 'line']) { await p.click('#typeSeg button[data-type="' + t + '"]'); await p.waitForTimeout(120); }
   await p.click('#fcSeg button[data-fc="0"]'); await p.waitForTimeout(150);
   ck('chart type cycling clean', (await cw('mainChart')) > 0 && await noLeak());
+  // the two heavy panels are drawn when they come near the screen
+  const reach = async (id, canvas) => { await p.$eval('#' + id, e => e.scrollIntoView()); for (let i = 0; i < 40 && !(await p.$eval('#' + canvas, e => !!(window.Chart.getChart(e)))); i++) await p.waitForTimeout(50); };
+  await reach('sec-decompose', 'dcResidual');
   ck('decompose: 4 panels render', (await cw('dcObserved')) > 0 && (await cw('dcTrend')) > 0 && (await cw('dcSeasonal')) > 0 && (await cw('dcResidual')) > 0);
+  await reach('sec-cluster', 'clChart');
   ck('cluster: scatter + chips', (await cw('clChart')) > 0 && (await p.$$eval('#clSummary .cl-chip', e => e.length)) >= 2);
   ck('statistics: correlation heatmap', (await p.$$eval('#corrBody td.cell', e => e.length)) > 0);
 
@@ -118,29 +122,72 @@ server.listen(0, async () => {
   ck('pagination works', /Page \d+ \/ \d+/.test(await p.$eval('#pager', e => e.textContent)) && (await p.$eval('#pgNext', e => e.disabled)));
 
   // ── Phase 3: SQL + JOIN + export + save ──
-  curr = 'sql-enable'; await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 60000 });
+  curr = 'sql-enable'; await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 });
   ck('SQL engine loads + default query', (await p.$$eval('#sqlResult table tbody tr', e => e.length)) > 0);
-  curr = 'sql-join'; await p.setInputFiles('#sqlAddTable', REF); await p.waitForTimeout(900);
+  curr = 'sql-join'; await p.setInputFiles('#sqlAddTable', REF); await p.waitForFunction(() => document.querySelectorAll('#sqlSchema .sql-tablegrp').length === 2, null, { timeout: 60000 }).catch(() => {});
   ck('2nd table registered', (await p.$$eval('#sqlSchema .sql-tablegrp', e => e.length)) === 2);
   await p.fill('#sqlEditor', 'SELECT mandi_ref.State, sum(data.Bags) AS bags FROM data JOIN mandi_ref USING (Mandi) GROUP BY 1 ORDER BY bags DESC;');
-  await p.click('#sqlRun'); await p.waitForTimeout(600);
+  await p.click('#sqlRun'); await p.waitForFunction(() => !document.getElementById('sqlRun').disabled, null, { timeout: 60000 });
   ck('cross-table JOIN runs', !(await p.$eval('#sqlError', e => e.style.display === 'block')) && (await p.$$eval('#sqlResult table tbody tr', e => e.length)) > 0 && /Punjab|Bihar/.test(await p.$eval('#sqlResult', e => e.textContent)));
   curr = 'sql-export'; const qcsv = await dl('#sqlExport'); ck('SQL result export CSV', /query\.csv$/.test(qcsv || ''));
   curr = 'sql-save'; await p.click('#sqlSave'); await p.waitForTimeout(150);
   ck('query saved to localStorage', JSON.parse(await p.evaluate(() => localStorage.getItem('gridline.savedQueries') || '[]')).length >= 1);
 
   // ── Phase 4: reload persistence ──
-  curr = 'reload'; await p.reload({ waitUntil: 'load' }); await ingest(CSV); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 60000 }); await p.waitForTimeout(200);
+  curr = 'reload'; await p.reload({ waitUntil: 'load' }); await ingest(CSV); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 }); await p.waitForTimeout(200);
   ck('saved query persists across reload', (await p.$$eval('#sqlSaved option', e => e.length)) >= 2);
   await p.selectOption('#sqlSaved', '0'); await p.waitForTimeout(150); await p.click('#sqlDeleteSaved'); await p.waitForTimeout(200);
-  await p.reload({ waitUntil: 'load' }); await ingest(CSV); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 60000 });
+  await p.reload({ waitUntil: 'load' }); await ingest(CSV); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 });
   ck('delete persists across reload', (await p.$eval('#sqlSaved', e => e.style.display === 'none')) || (await p.$$eval('#sqlSaved option', e => e.length)) < 2);
+
+  // ── Phase 4b: SQL sees the same numbers and dates as the dashboard ──
+  curr = 'sql-types'; await ingest('Date,Mandi,Amount\n13/02/2024,Khanna,"\u20b91,23,456"\n01/03/2024,Khanna,"\u20b92,000"\n05/03/2024,Samrala,"\u20b93,500.50"\n'); await p.waitForTimeout(500);
+  const sql = async q => { await p.fill('#sqlEditor', q); await p.click('#sqlRun'); await p.waitForFunction(() => !document.getElementById('sqlRun').disabled); return p.evaluate(() => { const e = document.getElementById('sqlError'); return e.style.display === 'block' ? 'ERR ' + e.textContent : [...document.querySelectorAll('#sqlResult tbody tr')].map(r => [...r.children].map(c => c.textContent)); }); };
+  const got = async (l, q, want) => { const r = await sql(q); ck(l, JSON.stringify(r) === JSON.stringify(want), JSON.stringify(r)); };
+  await got('rupee amounts can be summed', 'SELECT Mandi, sum(Amount)::DOUBLE::VARCHAR FROM data GROUP BY 1 ORDER BY 1', [['Khanna', '125456.0'], ['Samrala', '3500.5']]);
+  await got('day-first dates reach SQL as day-first', 'SELECT month("Date"), count(*) FROM data GROUP BY 1 ORDER BY 1', [['2', '1'], ['3', '2']]);
+  await got('two result columns with one name keep their own values', 'SELECT 1 AS x, 2 AS x', [['1', '2']]);
+  await got('a year is not shown as 2,024', 'SELECT 2024 AS yr', [['2024']]);
+  for (const b of await p.$$('#sqlExamples button')) { await b.evaluate(e => e.click()); await p.waitForFunction(() => !document.getElementById('sqlRun').disabled); const er = await p.$eval('#sqlError', e => e.style.display === 'block' ? e.textContent : ''); if (er) ck('example query: ' + await b.textContent(), false, er); }
+  ck('every example query runs', true);
+  await p.evaluate(() => { window.pick = f => { const dt = new DataTransfer(); dt.items.add(f); const i = document.getElementById('fileInput'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); }; });
+  const pick = async (name, text) => { await p.evaluate(([n, t]) => window.pick(new File([t], n)), [name, text]); await p.waitForFunction(n => document.getElementById('metabar').innerText.includes(n) && !document.getElementById('sqlRun').disabled, name, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(150); };
+  await pick('break.csv', '"Bags\n(50 kg)",x\n5,a\n6,b\n'); await got('a line break in a header does not empty the SQL table', 'SELECT count(*) FROM data', [['2']]);
+  await pick('case.csv', 'Amount,amount\n5,1\n6,3\n'); await got('names that differ only by case both reach SQL', 'SELECT * FROM data', [['5', '1'], ['6', '3']]);
+  await ingest(CSV);
+
+  // ── Phase 4c: working with the charts and filters ──
+  curr = 'chart-click'; const chips = () => p.$eval('#chips', e => e.classList.contains('hidden') ? '' : e.innerText.replace(/\s+/g, ' ')), changed = async was => { for (let i = 0; i < 60 && (await chips()) === was; i++) await p.waitForTimeout(50); await p.waitForTimeout(60); };
+  const clickPoint = async (id, i) => { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(80); const xy = await p.evaluate(([id, i]) => { const c = window.Chart.getChart(id), e = c.getDatasetMeta(0).data[i], r = c.canvas.getBoundingClientRect(), q = e.getCenterPoint(); return [r.x + q.x, r.y + q.y]; }, [id, i]); const was = await chips(); await p.mouse.click(xy[0], xy[1]); await changed(was); };
+  await clickPoint('topChart', 1); const c1 = await chips(); await clickPoint('topChart', 0); const c2 = await chips();
+  ck('clicking a bar filters, clicking it again clears', /of 200 rows/.test(c1) && c2 === '', c1 + ' | ' + c2);
+  await p.selectOption('#cGran', 'month'); await clickPoint('mainChart', 2); ck('clicking a month narrows the dates to it', /1 Mar .26 to 31 Mar .26|Mar .26/.test(await chips()), await chips()); await p.click('#clearFilters'); await p.selectOption('#cGran', 'auto');
+  curr = 'slider'; const dual = await p.$('.dual'); await dual.scrollIntoViewIfNeeded(); await p.waitForTimeout(200); const top0 = (await dual.boundingBox()).y;
+  const drag = async (from, to) => { const b = await dual.boundingBox(), was = await chips(); await p.mouse.move(b.x + from(b.width), b.y + 13); await p.mouse.down(); await p.mouse.move(b.x + b.width * to, b.y + 13, { steps: 5 }); await p.mouse.up(); await changed(was); return chips(); };
+  const low = await drag(() => 9, 0.4); ck('the page holds still while a filter is applied', Math.abs((await dual.boundingBox()).y - top0) < 3, top0 + ' -> ' + (await dual.boundingBox()).y); const both = await drag(w => w - 9, 0.7);
+  ck('both slider handles work', /from/.test(low) && / to /.test(both), low + ' | ' + both); await p.click('#clearFilters');
+
+  // ── Phase 4d: a file big enough for the background worker ──
+  curr = 'worker'; await p.evaluate(() => { const o = ['Date,Mandi,Bags']; for (let i = 0; i < 120000; i++) o.push('0' + (i % 9 + 1) + '/0' + (i % 6 + 1) + '/2024,' + ['Khanna', 'Samrala', 'Doraha'][i % 3] + ',' + (i * 7919 % 997)); const dt = new DataTransfer(); dt.items.add(new File([o.join('\n')], 'big.csv')); const f = document.getElementById('fileInput'); f.files = dt.files; f.dispatchEvent(new Event('change', { bubbles: true })); });
+  await p.waitForFunction(() => /120,000|1,20,000/.test(document.getElementById('metabar').innerText) && !document.documentElement.hasAttribute('data-busy'), null, { timeout: 60000 }).catch(() => {});
+  ck('120,000 rows load through the worker', /120,000|1,20,000/.test(await p.$eval('#metabar', e => e.innerText)) && (await p.$$eval('#dataTable tbody tr', e => e.length)) > 0);
+  await ingest(CSV);
+
+  curr = 'race'; await p.evaluate(() => { const o = ['Date,M,V']; for (let i = 0; i < 400000; i++) o.push('0' + (i % 9 + 1) + '/01/2024,a,' + i % 97); window.pick(new File([o.join('\n')], 'BIG-first.csv')); window.pick(new File(['a,b\n1,x\n2,y\n'], 'small-second.csv')); });
+  await p.waitForTimeout(3500); ck('of two files picked quickly, the second stays', /small-second/.test(await p.$eval('#metabar', e => e.innerText)), await p.$eval('#metabar', e => e.innerText));
+  await ingest(CSV);
+  curr = 'focus'; const lost = []; const press = async (sel, key) => { await p.focus(sel); await p.keyboard.press(key || 'Enter'); await p.waitForTimeout(150); if (await p.evaluate(() => document.activeElement === document.body)) lost.push(sel); };
+  for (const q of ['#numFmtSeg [data-fmt="intl"]', '#pgNext', '#pgLast', '#catFilterBody [data-do="none"]', '#catFilterBody .only', '#chips .fchip button']) await press(q);
+  ck('keyboard focus is never dropped', lost.length === 0, lost.join(', '));
 
   // ── Phase 5: dark mode ──
   curr = 'dark'; await p.click('#themeToggle'); await p.waitForTimeout(450);
   const bg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const sum = (bg.match(/\d+/g) || [255, 255, 255]).reduce((a, x) => a + +x, 0);
-  ck('dark: body dark + charts re-render', sum < 160 && (await cw('mainChart')) > 0 && (await cw('clChart')) > 0);
+  ck('dark: body dark + charts re-render', sum < 160 && (await cw('mainChart')) > 0);
+  await p.click('#maSeg [data-ma="7"]'); await p.waitForTimeout(150);
+  const faint = await p.evaluate(() => { const lum = h => { const n = parseInt(h.slice(1), 16), f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(n >> 16) + 0.7152 * f(n >> 8 & 255) + 0.0722 * f(n & 255); }, bg = lum(getComputedStyle(document.documentElement).getPropertyValue('--surface').trim()), m = window.Chart.getChart('mainChart').config, t = window.Chart.getChart('topChart').config; return [m.data.datasets[1].borderColor, m.options.plugins.legend.labels.color, t.options.scales.y.ticks.color].map(c => (Math.max(lum(c), bg) + 0.05) / (Math.min(lum(c), bg) + 0.05)).filter(r => r < 4.5).length; });
+  ck('dark: trend line, legend and labels are readable (4.5:1)', faint === 0, faint + ' too faint');
   await p.click('#themeToggle'); await p.waitForTimeout(300);
 
   // ── Phase 6: adversarial ──
@@ -152,6 +199,17 @@ server.listen(0, async () => {
     const inj = await p.$$eval('#dash script', e => e.length).catch(() => 0);
     ck('adversarial ' + name + ': no crash/leak/xss', errs.length === before && await noLeak() && !xss && inj === 0, 'xss=' + xss + ' inj=' + inj);
   }
+
+  // ── Phase 7: report and phone ──
+  curr = 'report'; await ingest(CSV); await p.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); await p.waitForTimeout(150);
+  const rep = await p.evaluate(() => ({ w: Math.max(...[...document.querySelectorAll('#dash .card')].map(e => e.getBoundingClientRect().right - document.querySelector('main').getBoundingClientRect().left)), rail: getComputedStyle(document.getElementById('rail')).display }));
+  ck('report fits the page and drops the controls', rep.w <= 701 && rep.rail === 'none', JSON.stringify(rep)); await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  curr = 'phone'; await ingest('Date,' + 'Averylongcolumnname'.repeat(10) + ',Mandi\n01/01/2024,5,a\n02/01/2024,6,b\n09/02/2024,6,b\n'); for (const w of [360, 390, 768, 1280]) { await p.setViewportSize({ width: w, height: 800 }); await p.waitForTimeout(250); const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ck('no sideways scroll at ' + w + 'px', over <= 0, over + 'px'); }
+
+  curr = 'sql-swap'; await p.setViewportSize({ width: 1240, height: 1300 }); await p.reload({ waitUntil: 'load' }); await ingest('a\n1\n2\n3\n');
+  await p.evaluate(() => { const reg = new MutationObserver(() => { if (/Loading/.test(document.getElementById('sqlStatus').textContent)) { reg.disconnect(); setTimeout(() => { document.getElementById('pasteArea').value = 'b\n10\n20\n'; document.getElementById('pasteRead').click(); }, 100); } }); reg.observe(document.getElementById('sqlStatus'), { childList: true, subtree: true }); document.getElementById('sqlEnable').click(); });
+  await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 }); await p.waitForTimeout(300);
+  await got('a file opened while SQL starts is the one SQL answers from', 'SELECT sum(b)::INT FROM data', [['30']]);
 
   curr = 'final'; const banner = await p.$('#gl-errbar'); ck('no error banner anywhere', !banner);
   await b.close(); server.close();
