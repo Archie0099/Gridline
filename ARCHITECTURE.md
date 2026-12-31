@@ -256,8 +256,9 @@ Add a test that fails without the fix for every bug.
   always answer the same question. The timeline (`state.dateCol`) is the date column in the title.
 - `fillAxis()` offers a date column once per step (day, week, month) and any other column once. Under
   Automatic the step is the one the data picked, and `nameStep()` puts its name in the title.
-- A choice that is still at its default moves to the new default when the measure changes: totals are drawn as a
-  filled area, averages as a line. One made by hand stays. A filled area always starts at zero.
+- Totals are drawn as a filled area and averages as a line, until a chart type is picked by hand (`typePicked`), which
+  then stays for that file. A filled area always starts at zero.
+- Decomposition follows the measure in the title until one is picked there.
 - `fitSelects()` makes a select as wide as the chosen word. It runs again when the fonts arrive.
 
 ### What changed
@@ -277,8 +278,10 @@ Add a test that fails without the fix for every bug.
 - `renderPills()` draws one button per column in the bar: the timeline, up to three groupings and the main
   measure, then any column that was added or has a filter. The rest are behind "+ Filter". There is one pop-up
   (`openPop()`, `fillPop()`), a sheet along the bottom on a phone. The width in `isSheet()` has to match the styles.
-- A box reports its change while the mouse button that left it is still down. `afterPress()` holds the redraw until
-  the click has landed, otherwise the button being clicked is replaced under the pointer.
+- A box reports its change while the mouse button that left it is still down. The filter counts at once, but
+  `afterPress()` holds the redraw until the click has landed, otherwise the button being clicked is replaced under the
+  pointer. It never waits longer than 0.8 seconds. Anything that reads the rows on a click, such as an export or the
+  report, has to call `flush()` first, or it works with the rows from before the change.
 - The veil behind the sheet closes it on click, not on pointer down, or the tap would reach what is under it.
 - `steady()` wraps redraws that replace buttons and selects, and puts keyboard focus back where it was.
 
