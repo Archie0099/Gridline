@@ -873,6 +873,26 @@ console.log('\n== readText: when the figures do not settle it ==');
   })();
 })();
 
+console.log('\n== readText: title lines, voucher numbers and totals that do not match ==');
+(function () {
+  const S = txt => txt.replace(/ \/ /g, '\n') + '\n', T = (txt, o) => G.readText(S(txt), o), names = txt => T(txt).cols.map(c => c.name), sumOf = (t, n) => +Array.from(col(t, n).num || []).reduce((a, v) => a + (v || 0), 0).toFixed(2);
+  const three = ' / 01/04/2026,Garg,100 / 02/04/2026,Gill,200 / 03/04/2026,Sidhu,300';
+  eq('a title with something at its right end is not a line of names', [names('Arrivals report,,,,Khanna branch / Date,Party,Bags' + three), kinds(T('Arrivals report,,,,Page one / Date,Party,Bags' + three))], [['Date', 'Party', 'Bags'], ['skipped1']]);
+  eq('nor is one above a cross-tab', [names('Sales by mandi,,,In quintals / ,Khanna,Samrala,Doraha / Wheat,10,20,30 / Maize,40,50,60 / Bajra,5,6,7'), names('Sales by mandi,,Khanna branch, / ,Jan,Feb,Mar / Wheat,10,20,30 / Maize,40,50,60 / Bajra,5,6,7')], [['Column 1', 'Khanna', 'Samrala', 'Doraha'], ['Column 1', 'Jan', 'Feb', 'Mar']]);
+  eq('while real names on two lines still are', names('Date,Party,Weight,,,Rate / ,,Gross,Tare,Net,Rs' + [1, 2, 3].map(d => ' / 0' + d + '/04/2026,Garg,5' + d + ',5,4' + d + ',2200').join('')), ['Date', 'Party', 'Weight Gross', 'Weight Tare', 'Weight Net', 'Rate']);
+  eq('a ledger that starts with the voucher number', (t => [t.n, sumOf(t, 'Amount')])(T('Vch No,Date,Party,Amount,Balance (Dr),Balance (Cr) / V1,01/04/2026,Garg,5000,5000, / V2,02/04/2026,Gill,2000,7000, / ,,Total Payments,7000,7000,')), [2, 7000]);
+  const st = 'Date,Narration,Ref,Out,In,Balance / ' + [1, 2, 3, 4, 5, 6].map(d => '0' + d + '/04/26,x,r' + d + ',' + (d % 2 ? d * 100 : '') + ',' + (d % 2 ? '' : d * 50) + ',' + (9000 + d * d)).join(' / ');
+  eq('a summary of receipts and payments', (t => [t.n, sumOf(t, 'Out')])(T(st + ' / ,Statement Opening Balance,Count,Total Payments,Total Receipts,Closing Balance / ,5000,6,900,600,9036')), [6, 900]);
+  // a grand total that is not what the rows add up to is always mentioned
+  const off = txt => T(txt).notes.filter(n => n.kind === 'off').map(n => [n.said, n.is]);
+  eq('a grand total that does not match', off('Party,Bags / Garg,100 / Gill,250 / Sidhu,75 / Grand Total,500'), [['500', 425]]);
+  eq('in a second column of figures', off('Party,Bags,Amount / Garg,100,1000 / Gill,250,2000 / Grand Total,350,3500'), [['3500', 3000]]);
+  eq('one that matches, one that is rounded, and no total at all', [off('Party,Bags / Garg,100 / Gill,250 / Grand Total,350'), off('Party,Amt / Garg,100.40 / Gill,250.30 / Sidhu,10.45 / Grand Total,361'), off('Party,Bags / Garg,100 / Gill,250')], [[], [], []]);
+  eq('rates are not compared', off('Party,Bags,Rate / Garg,100,20 / Gill,250,30 / Grand Total,350,25'), []);
+  eq('and a question is enough by itself', kinds(T('Item,Amount / Rent,1500 / Salary,5000 / Fuel,5000 / Less Advance,5000 / Grand Total,6500')), ['maybe2', 'totals1']);
+  eq('the names of groups are not offered to be repeated', kinds(T('Particulars,Amount / Capital Account,900 / Loans,3000 / Bank,1000 / Cousin,2000 / Creditors,700 / Garg,300 / Gill,400 / Grand Total,4600', { groupTotals: true })).filter(k => /grouped/.test(k)), []);
+})();
+
 /* ───────────────────── filters, sorting, export ───────────────────── */
 console.log('\n== filters, search, sort, CSV out ==');
 (function () {

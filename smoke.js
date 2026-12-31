@@ -294,7 +294,8 @@ async function regressions() {
   p = await page('Row Labels,Sum of Bags\n<i>Khanna</i>,1530\nMaize,1000\nPaddy,530\nSamrala,2200\nMaize,1200\nPaddy,1000\nGrand Total,3730\n'); same('an Excel pivot adds up to its own grand total', [p.rows(), /Total Sum of Bags3,730/.test(p.text('#statgrid')), /Left out 2 group totals printed above their rows, such as \u201c<i>Khanna/.test(p.text('#readNotes'))], [4, true, true]);
   p = await page('Item,Amount\n<u>Rent</u>,3000\nShop,1000\nGodown,2000\nSalary,5000\nGrand Total,8000\n'); same('lines that may be group totals stay until told otherwise', [p.rows(), /such as \u201c<u>Rent<\/u>\u201d are themselves totals/.test(p.text('#readNotes')), p.all('#readNotes u').length], [4, true, 0]);
   p.click('#readNotes [data-do="grouptotals"]'); await wait(150); same('then they go', [p.rows(), /Total Amount8,000/.test(p.text('#statgrid'))], [3, true]);
-  p.click('#readNotes [data-do="totals"]'); await wait(150); same('and come back with the other totals', p.rows(), 5);
+  p.click('#readNotes [data-do="ungrouptotals"]'); await wait(150); same('and come back without the grand total', p.rows(), 4);
+  p = await page('Party,<b>Bags</b>\nGarg,100\nGill,250\nSidhu,75\nGrand Total,500\n'); same('a grand total that does not match is mentioned', [p.rows(), /own total for <b>Bags<\/b> is 500, but its rows add up to 425/.test(p.text('#readNotes'))], [3, true]);
   p = await page('Date,Mandi,Bags\n01/04/2024,Khanna,5\n02/04/2024,Doraha,6\nDate,Mandi,Bags\n01/04/2024,Khanna,5\n02/04/2024,Doraha,6\n'); ok('a report pasted twice is pointed out', p.rows() === 4 && /2 rows below it are copies of earlier rows/.test(p.text('#readNotes')), p.text('#readNotes'));
 
   p = await page('Date,Mandi,Bags\n'); same('header only: a message, no dashboard', [p.hidden('#dash'), p.hidden('#loadError')], [true, false]);
