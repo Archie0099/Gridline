@@ -257,6 +257,7 @@ async function regressions() {
   same('the odd month is the one marked', cfg.data.labels.filter((_, i) => cfg.data.datasets[0].pointRadius({ dataIndex: i }) === 5), ['Jun \u201924']);
   same('cut-off months are named', /Jan .24 and Nov .24 are incomplete/.test(p.text('#mainSub')), true);
   ok('insights name the right week or month', /The week of \d+ Jun .24 was the highest/.test(p.text('#insightsBody')), p.text('#insightsBody'));
+  ok('and the right lowest one', /The lowest was 1 Apr .24 at/.test(p.text('#insightsBody')), p.text('#insightsBody')); // the 1st to the 7th fall in one week, and these figures grow with the day of the month
   StubChart.all = []; p = await page(daily([2023, 0, 20], 700, d => 1000 + d.getMonth())); p.click('#tab-decompose'); StubChart.all = []; p.set('#dcPeriod', p.$('#dcPeriod').options[0].value);
   same('decomposition starts at the first full period', configs().filter(c => c.options.scales.y.afterFit).map(c => c.data.labels[0]).slice(0, 1), ['23 Jan \u201923']);
   p = await page('Month,Sales\n' + Array.from({ length: 24 }, (_, i) => 'Q'.slice(1) + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][i % 12] + '-' + (23 + Math.floor(i / 12)) + ',' + (i === 11 ? 50 : 100 + i)).join('\n'));
