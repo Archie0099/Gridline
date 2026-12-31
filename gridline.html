@@ -1336,7 +1336,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
         var owner = null, sub = function(col){ return col.dict[col.codes[O.from-1]]; }, rename = function(col, name){ var base = name, q = 2; delete used[col.name]; while (used[name]) name = base+" ("+(q++)+")"; used[name] = 1; col.name = name; };
         list.forEach(function(col){
           if (names[col.at]){ owner = { col:col, name:col.name, done:false }; return; }
-          if (!owner || !sub(col)) return;
+          if (!sub(col)) return;
+          if (!owner || !/^(?:debit|credit|dr|cr|quantity|qty|rate|value|amount)\.?$/i.test(sub(col))){ rename(col, sub(col)); return; }
           if (!owner.done && sub(owner.col)){ rename(owner.col, owner.name+" "+sub(owner.col)); owner.done = true; }
           rename(col, owner.name+" "+sub(col));
         });
@@ -1406,11 +1407,13 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     function words(i){ return filled(i).every(function(c){ var s = text(c, i); return !MISSING.test(s) && !/\d/.test(s) && !readsAsFigure(s); }); }
     function names(i){ return filled(i).every(function(c){ var s = text(c, i); return /[^\W\d_]{3}|[^\x00-\x7F]{2}/.test(s) && !MISSING.test(s) && !readsAsFigure(s); }); }
     function money(s){ return toNumber(s) !== null || /^\D{0,4}\d[\d,]*(?:\.\d+)?\s*\(?[cd]r\.?\)?$/i.test(s); }
-    function summary(k){ return names(k) && filled(k).filter(function(c){ return /\b(?:opening|closing|debits?|credits?|dr|cr|count|bal|balance|total|withdrawals?|deposits?)\b/i.test(text(c, k)); }).length > 2; }
+    function summary(k){ var said = Object.create(null), bal = false; return names(k) && filled(k).filter(function(c){ var s = text(c, k).toLowerCase(); if (said[s]) return false; said[s] = 1; if (/^(?:opening|closing)\s+bal/.test(s)) bal = true; return /^(?:(?:opening|closing)\s+bal(?:ance)?|(?:dr|cr|debit|credit)\s+count|(?:total\s+)?(?:debits?|credits?|withdrawals?|deposits?))\.?$/.test(s); }).length > 2 && bal; } // whole cells: "Security Deposits" is an account
     function balance(k){ var f = filled(k); return f.length === 2 && f[0] === 0 && /^(?:opening|closing)\s+bal/i.test(text(0, k)) && money(text(f[1], k)) && !mostly(cols[f[1]], from, i, function(s){ return toNumber(s) !== null; }); }
-    function legend(k){ if (!/^(?:legends?|notes?|disclaimer)\b/i.test(text(0, k))) return false; for (;k<n;k++) if (filled(k).some(function(c){ return readsAsFigure(text(c, k)); })) return false; return true; }
+    function legend(k){ if (filled(k).length > 2 || !/^(?:legends?\b.*|(?:notes?|disclaimer)\s*:?)$/i.test(text(0, k))) return false; for (;k<n;k++) if (filled(k).some(function(c){ return /^\W{0,3}\d/.test(text(c, k)); })) return false; return true; }
     var from = 0, to = n, i, k;
-    while (from < 2 && from < n-2 && words(from) && filled(from).every(function(c){ return mostly(cols[c], from+1, Math.min(n, from+2000), readsAsFigure) && cols[c].codes.subarray(0, n).indexOf(cols[c].codes[from], from+1) < 0; })) from++;
+    function under(c){ return mostly(cols[c], from+1, Math.min(n, from+2000), readsAsFigure) && cols[c].codes.subarray(0, n).indexOf(cols[c].codes[from], from+1) < 0; }
+    function empty(c){ for (var q=from+1;q<n;q++) if (cols[c].codes[q]) return false; return true; }
+    while (from < 2 && from < n-2 && words(from) && filled(from).some(under) && filled(from).every(function(c){ return under(c) || empty(c) || text(c, from) === cols[c].name; })) from++;
     var last = text(0, n-1), dated = readsAsDate;
     if (!readsAsDate(last)) for (var pass=0;pass<2;pass++){
       var fits = pass ? function(s){ return toNumber(s) !== null; } : dated;
@@ -1474,12 +1477,12 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     }
 
     // One column. Which line belongs to which has to be found from the figures: every branch is equally deep, unless folded up
-    var memo, signed = adds.some(function(x){ return x.signed; });
+    var memo, work = 0, enough = 2e6+20*n, signed = adds.some(function(x){ return x.signed; });
     function reach(i, depth){ // the last line of the group that line i opens, with `depth` levels from here down
       if (depth === 1) return i;
       if (memo[depth][i] !== undefined) return memo[depth][i];
       var s = none(), p = i+1, k = 0, to = i;
-      while (p < end && k < 5000){
+      while (p < end && k < 5000 && work++ < enough){
         var e = reach(p, depth-1); add(s, p); k++; p = e+1;
         if (!zero(i) && equal(s, i, k)){ while (depth === 2 && p < end && zero(p)) p++; to = p-1; break; }
         if (!signed && adds.some(function(x, a){ return s[a] > x.v(i)+room(x, i, k); })) break;
@@ -1489,10 +1492,18 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     for (var pass=0, deep=0;pass<(pivot ? 2 : 1) && !deep;pass++) for (d=1;d<=6 && !deep;d++){
       loose = pass > 0; memo = [0,1,2,3,4,5,6].map(function(){ return []; });
       var all = none(), tops = 0; for (i=0;i<end;i=reach(i, d)+1){ add(all, i); tops++; }
+      if (work >= enough) return pivot ? { failed:true } : null;
       if (equal(all, end, tops)) deep = d;
     }
     if (deep === 1) return null; // no groups
     if (!deep) return pivot && end > 3 ? { failed:true } : null;
+    // Without "Row Labels" on top it may be a plain list whose total is off, by a deduction say. Then lines stay outside any
+    // group, while in a report every line at the top is one. A debit and a credit side are proof enough by themselves
+    if (!pivot && !cols.slice(1).some(function(col){ return sided(col, cols); })){
+      var groups = 0, pairs = false;
+      for (i=0;i<end;i=reach(i, deep)+1){ if (reach(i, deep) === i) return null; groups++; if (reach(i, deep) > i+1) pairs = true; }
+      if (!pairs || groups < 2) return null;
+    }
     var heads = []; for (d=1;d<deep;d++) heads.push({ name:deep === 2 ? "Heading" : "Heading "+d, isName:true, dict:[""], codes:new Int32Array(cols[0].codes.length), seen:Object.create(null) });
     (function walk(from, to, d){
       for (var p=from;p<=to;){
@@ -1501,7 +1512,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
         p = e+1;
       }
     })(0, end-1, deep);
-    return found > (pivot ? 0 : 1) ? { is:is, n:found, such:such, heads:heads } : null;
+    return found ? { is:is, n:found, such:such, heads:heads } : null;
   }
   // Both of these only find something to offer. A blank can just as well mean that nobody knows, so the person decides.
   // Lines with a name in the first column and nothing else, when the table starts with one and its other rows are well filled
@@ -1529,7 +1540,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
   var TOTAL_WORD = /(?:^|[\s.\-_(:])(?:(?:grand|sub|net|g)[\s.\-]*)?totals?(?:$|[\s.\-_):])|^(?:sum|jumla|kul|\u0915\u0941\u0932|\u092F\u094B\u0917|\u0A15\u0A41\u0A71\u0A32|\u0A1C\u0A4B\u0A5C)(?:$|[\s:])/i; // also the usual Hindi and Punjabi words
   var GRAND = /^(?:grand|sub|g\.)/i, CLOSING = /^(?:(?:by|to)\s+)?closing\s+bal/i, AVERAGE = /^(?:average|avg|mean)\b/i, CARRIED = /^(?:(?:carried|brought)\s+(?:forward|over|down)|[cb]\s*\/\s*[fdo])(?:$|[\s.:])/i;
   var COUNTED = /\b(?:expen[sc]\w*|expenditure|income|receipts?|payments?|paid|received|receivables?|payables?|dues?|stock|arrivals?|purchases?|sales?|revenue|turnover|costs?|charges?|deductions?|bags?|weight|quantity|qty|amount|value|debits?|credits?|withdrawals?|deposits?|assets|liabilities|balance|outstanding|tax|gst|commission|freight|labour|production|procurement)\b/i;
-  var FILLER = /^(?:grand|sub|current|net|gross|g|overall|totals?|sum|jumla|kul|amounts?|amt|rs|inr|value|qty|quantity|bags?|units?|sales?|purchases?|nos?|for|the|of|in|all|this|till|upto|to|date|page|day|week|month|quarter|year|fy|\d+|(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*|[\u0900-\u097F\u0A00-\u0A7F]+)$/i;
+  var FILLER = /^(?:grand|sub|net|gross|g|overall|totals?|sum|jumla|kul|amounts?|amt|rs|inr|value|qty|quantity|bags?|units?|sales?|purchases?|nos?|for|the|of|in|all|this|till|upto|to|date|page|day|week|month|quarter|year|fy|\d+|(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*|[\u0900-\u097F\u0A00-\u0A7F]+)$/i;
   // what a label says: 1 the total of something named, 2 just a total, 3 closing balance, 5 carried or brought forward, 6 average
   function lineKind(s){
     if (s.length > 60) return 0;
@@ -1537,16 +1548,22 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     if (!TOTAL_WORD.test(s)) return 0;
     return s.split(/[^A-Za-z0-9\u0900-\u097F\u0A00-\u0A7F]+/).every(function(w){ return !w || FILLER.test(w); }) ? 2 : 1;
   }
+  // "Closing Balance Debit" with a "Closing Balance Credit" beside it: the two sides of a trial balance, which do add up
+  function sided(col, cols){
+    var side = /^(.*?)\W*\b(debit|credit|dr|cr)\.?$/i, m = side.exec(col.name.trim()); if (!m) return false;
+    return cols.some(function(c){ var o = side.exec(c.name.trim()); return o && o[1].toLowerCase() === m[1].toLowerCase() && o[2].charAt(0).toLowerCase() !== m[2].charAt(0).toLowerCase(); });
+  }
   // Lines that only repeat other lines: totals, subtotals, balances carried down. A label proves little (Total Energies is a
   // company), so the figures have to add up, to the precision they are written in, or the line has to hold nothing else
   function totalRows(cols, n){
-    var label = [], adds = [], i, a;
+    var label = [], adds = [], level = [], i, a;
     cols.forEach(function(col){
       var step = Math.max(1, Math.floor(col.dict.length/1500)), some = col.dict.filter(function(_, c){ return c && c % step === 0; }), style = detectNumberStyle(some, col.name), seen = 0, num = 0, dp = 0;
       some.forEach(function(s){ if (MISSING.test(s)) return; seen++; if (toNumber(s, style) !== null){ num++; dp = Math.max(dp, decimals(s, style)); } });
-      if (!seen || num < seen*0.6) label.push(col); else if (measureKind(col.name) === "sum" && !isIdName(col.name) && (!/balance|closing|opening/i.test(col.name) || /\b(?:debits?|credits?|dr|cr)\b/i.test(col.name))) adds.push({ col:col, style:style, unit:Math.pow(10, -dp) }); // a total line shows the last balance, not their sum
+      if (!seen || num < seen*0.6) label.push(col); else if (measureKind(col.name) === "sum" && !isIdName(col.name)) (/balance|closing|opening/i.test(col.name) && !sided(col, cols) ? level : adds).push({ col:col, style:style, unit:Math.pow(10, -dp) }); // a total line shows the last balance, not their sum
     });
     function decimals(s, style){ var m = s.match(style === "comma" ? /,(\d+)(?!.*\d)/ : /\.(\d+)(?!.*\d)/); return /\de-/i.test(s) ? 12 : m ? Math.min(12, m[1].length) : 0; }
+    if (!adds.length && !label.some(function(col){ return mostly(col, 0, n, readsAsDate); })) adds = level; // balances of parties add up, balances of days don't
     if (!adds.length || n < 2) return null;
     var kind = null; function mark(i, k){ kind = kind || new Uint8Array(n); if (k > kind[i]) kind[i] = k; }
     label.forEach(function(col){ var f = col.dict.map(lineKind); if (f.some(Boolean)) for (var i=0;i<n;i++) if (f[col.codes[i]]) mark(i, f[col.codes[i]]); });
@@ -1563,6 +1580,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       var some = x.val.filter(function(v, c){ return v && c <= 2000; }).map(function(v){ return Math.round(Math.abs(v)/x.unit); });
       while (x.grain < 1e9*x.unit && some.length > 2 && some.filter(function(v){ return v % Math.round(10*x.grain/x.unit) === 0; }).length >= 0.9*some.length) x.grain *= 10;
     });
+    var strays = Object.create(null); for (i=0;i<n;i++) if (kind[i] === 4) label.forEach(function(col){ if (col.codes[i]) strays[i] = toNumber(col.dict[col.codes[i]]); });
     var others = new Uint8Array(n), realName = 0, closings = 0, lastRow = n-1;
     for (i=0;i<n;i++) if (kind[i] === 3) closings++;
     for (i=0;i<n;i++) if (kind[i] && kind[i] !== 4){ label.forEach(function(col){ var s = col.dict[col.codes[i]]; if (s && !lineKind(s)) others[i]++; }); if (kind[i] === 2 && others[i]) realName++; } // some party or item really is called Total
@@ -1584,7 +1602,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       function sameGroup(i){ return kept >= 0 && label.every(function(col){ var s = col.dict[col.codes[i]]; return !s || lineKind(s) || col.codes[i] === col.codes[kept]; }); }
       function verdict(i, k){
         var other = others[i], best = -1, m, blank = !adds.some(function(x){ return x.val[x.col.codes[i]]; });
-        if (blank) return k === 2 && !other;
+        if (blank) return !other && (k === 2 || label.some(function(col){ return /^current total$/i.test(col.dict[col.codes[i]]); }));
+        if (k === 4 && strays[i] !== undefined && !adds.some(function(x, a){ return [sum[a], sum[a]+shut[a]].some(function(v){ return v && Math.abs(v-strays[i]) <= 0.51*x.unit+Math.abs(v)*1e-9; }); })) return false; // a variety called 1121 is a name
         if (k === 3){ // both sides of a ledger are equal once the closing balance is added
           var even = adds.some(function(x, a){ return adds.some(function(y, b){ return b > a && Math.abs((sum[a]+x.val[x.col.codes[i]])-(sum[b]+y.val[y.col.codes[i]])) <= 0.51*Math.max(x.unit, y.unit) && sum[a] && sum[b]; }); });
           return other <= 1 && (even || (i > lastRow && closings === 1));

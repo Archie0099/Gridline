@@ -164,6 +164,8 @@ Add a test that fails without the fix for every bug.
   holds nothing but the word Total: it goes even if it does not add up, since rows may be hidden, unless
   Total is also an ordinary name in the file. Labelled lines that are kept are mentioned in the notes. If
   you change this, fuzz it both ways: tables without totals must not lose rows.
+- Balances are left out of the arithmetic, since a total line shows the last one, not their sum. The exceptions
+  are the two sides of a trial balance (`sided()`), and a list of parties with nothing but a balance.
 - `isWebPage()` recognises the .xls files of government portals, which are often a piece of a web page: a
   `<div>`, or a bare title line, and then the table. A CSV can hold a table inside a cell, so what surrounds
   the tables has to be tags alone.
@@ -175,7 +177,9 @@ Add a test that fails without the fix for every bug.
 - A header repeated further down is left out when a column below it holds figures or dates, and the page says
   how many of the rows after it are copies. Without such a column it may be a first row like any other.
 - `totalsAbove()` handles Excel pivots and Tally trial balances, where the total of a group comes before its
-  rows. One in a single column is read level by level and has to add up to its own grand total. The rows get the group's name.
+  rows. One in a single column is read level by level and has to add up to its own grand total. Unless it is
+  headed Row Labels or has a debit and a credit side, every line at the top must also open a group: a plain
+  list with a deduction (Salary 5,000, Less Advance 5,000) can match its total by accident. The rows get the group's name.
 - `headingLines()` and `printedOnce()` find names on a line of their own, and names printed only on the
   first line of a group. They change nothing by themselves. The page offers it, because a blank can also
   mean that nobody knows. The choices are `headings` and `fillDown` in the reading options.

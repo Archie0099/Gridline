@@ -806,6 +806,39 @@ console.log('\n== readText: bank statement and trial balance layouts ==');
   })();
 })();
 
+console.log('\n== readText: lists that end in a grand total ==');
+(function () {
+  const S = txt => txt.replace(/ \/ /g, '\n') + '\n', R = (txt, o) => { const t = G.readText(S(txt), o); return [t.n].concat(t.cols.filter(c => c.num && c.kind === 'sum').map(c => +Array.from(c.num).reduce((a, v) => a + (v || 0), 0).toFixed(2))); };
+  // a balance is not added up, whatever its name says about debit and credit
+  eq('a total beside a running balance called Balance (Dr/Cr)', R('Date,Party,Amount,Balance (Dr/Cr) / 01/04/2026,Garg,5000,5000 / 02/04/2026,Gill,2000,7000 / ,Total Receipts,7000,7000').slice(0, 2), [2, 7000]);
+  eq('but the closing balances of parties are', R('Party,Closing Balance / Garg,100 / Gill,200 / Grand Total,300'), [2, 300]);
+  eq('a list of dates and balances is not', R('Date,Closing Balance / 01/04/2026,100 / 02/04/2026,200 / 03/04/2026,300'), [3, 600]);
+  const trial = G.readText(S('Particulars,Closing Balance, / ,Debit,Credit / Garg,1100, / Gill,1300, / Sidhu,900, / Verma,750, / Grand Total,4050,'));
+  eq('two lines of names over a side that is empty', [trial.n, trial.cols[1].name, nums(trial, 'Closing Balance Debit').reduce((a, v) => a + v, 0)], [4, 'Closing Balance Debit', 4050]);
+  eq('two lines of names, the first of them merged', cols(G.readText('<table><tr><td rowspan=2>Particulars</td><td colspan=2>Closing Balance</td></tr><tr><td>Debit</td><td>Credit</td></tr><tr><td>Garg</td><td>1100</td><td></td></tr><tr><td>Gill</td><td></td><td>900</td></tr><tr><td>Sidhu</td><td>700</td><td></td></tr></table>')), ['Particulars:categorical', 'Closing Balance Debit:numeric', 'Closing Balance Credit:numeric']);
+  eq('units under some names do not rename their neighbour', G.readText(S('Item,Qty,Amount, / ,Qtl,Rs,Balance / Maize,10,2000,50 / Wheat,20,4000,70 / Paddy,5,900,90')).cols.map(c => c.name), ['Item', 'Qty', 'Amount', 'Balance']);
+  // a deduction written as a plain figure is not a group
+  eq('wages less an advance', R('Item,Amount / Rent,1500 / Salary,5000 / Fuel,5000 / Less Advance,5000 / Grand Total,6500'), [4, 16500]);
+  (function () {
+    let r = 41, bad = 0, eg = ''; const I = n => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return Math.floor(r / 0x7fffffff * n); };
+    const ways = [[500, 1000, 1500, 2500], [350, 400, 450], [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000], [1, 2, 3, 4, 5, 6, 7, 8, 9], [100, 100, 100, 200]];
+    for (let k = 0; k < 4000; k++) { const V = ways[k % 5], n = 4 + I(14), L = ['Item,Amount']; let g = 0; for (let i = 0; i < n; i++) { const a = V[I(V.length)]; g += a; L.push('P' + i + ',' + a); } const d = V[I(V.length)], less = k % 2; if (less) L.push('Less Advance,' + d); if (g - d <= 0) continue; L.push('Grand Total,' + (g - d)); const t = G.readText(L.join('\n')); if (t.n !== n + less) { bad++; eg = L.join(' / '); } }
+    ok('4,000 lists with a deduction, or a total that leaves one out, keep their rows', bad <= 12, bad + ' lists, ' + eg.slice(0, 150));
+  })();
+  (function () {
+    let r = 5, g = 0; const I = n => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return Math.floor(r / 0x7fffffff * n); }, L = ['Bill,Qty,GST Slab,Amount'];
+    for (let i = 0; i < 10000; i++) { const a = (I(50) ? 1 : -1) * (1 + I(90000)); g += a; L.push(['B' + i, 1 + I(9), [5, 12, 18][I(3)], a].join()); } L.push('Grand Total,,,' + g);
+    const t0 = Date.now(), t = G.readText(L.join('\n')), ms = Date.now() - t0; ok('10,000 bills with returns are read quickly', t.n === 10000 && ms < 2500, t.n + ' rows, ' + ms + ' ms');
+  })();
+  // words that also stand under a statement
+  eq('a list of accounts whose last rows have no code yet', R('Code,Account,Normal Side,Statement / 1001,Cash,Debit,Balance Sheet / 1002,Sales,Credit,Profit and Loss / 1003,Rent,Debit,Profit and Loss / ,Security Deposits,Debit,Balance Sheet / ,Tea,Debit,Profit and Loss'), [5]);
+  eq('undated rows that begin with Notes', R('Date,Party,Bags / 01/04/2026,Garg,40 bags / 02/04/2026,Gill,30 bags / 03/04/2026,Sidhu,20 bags / Notes awaited,Verma,50 bags')[0], 4);
+  eq('open rows made of such words, without amounts', R('Date,Head,Party,Type,Amount / ' + [1, 2, 3, 4, 5].map(d => '0' + d + '/04/2026,Rent,Garg,Cash,' + d * 100).join(' / ') + ' / Pending,Deposit,Deposit,Deposit, / TBD,Debits,Credits,Deposits, / Notes,Deposit,Garg,Cash,'), [8, 1500]);
+  eq('a variety with a number for a name', R('Mandi,Variety,Bags / Khanna,PR126,1200 / ,PR14,850 / ,1121,2050 / Samrala,PR126,350 / ,PR14,1125'), [5, 5575]);
+  eq('a Current Total that does not add up stays', R('Party,Amount / Garg,1000 / Gill,2000 / Sidhu,500 / Current Total,9999'), [4, 13499]);
+  eq('a trial balance with one group', R('Particulars,Debit,Credit / Current Assets,"17,000.00", / Cash,"5,000.00", / Debtors,"12,000.00", / Grand Total,"17,000.00",')[0], 2);
+})();
+
 /* ───────────────────── filters, sorting, export ───────────────────── */
 console.log('\n== filters, search, sort, CSV out ==');
 (function () {
