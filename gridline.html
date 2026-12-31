@@ -266,7 +266,6 @@ table.corr{border-spacing:3px}
 .corr th{font-size:var(--t-sm); font-weight:500; padding:4px 6px 4px 0} .corr thead th{text-align:center; padding:4px 0}
 .corr-legend{display:flex; align-items:center; gap:9px; margin-top:12px; font-size:var(--t-sm); color:var(--muted)}
 .corr-legend .bar{width:120px; height:9px; border-radius:5px}
-#sec-decompose.bare .tools{display:none}
 .dc-panels{display:grid; grid-template-columns:104px minmax(0,1fr); gap:6px 16px; align-items:center}
 .dc-panels > span{font-weight:500; font-size:var(--t-md)} .dc-panels .plot{height:92px} .dc-panels .plot.last{height:112px}
 .clu{display:grid; grid-template-columns:minmax(0,1fr) 280px; gap:36px} .clu .plot{height:392px}
@@ -528,9 +527,9 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
         </div>
 
         <div class="tabp hidden" role="tabpanel" id="sec-decompose" aria-labelledby="tab-decompose">
-          <div class="tools">
+          <div class="tools" id="dcTools">
             <label class="ctl">Measure <select id="dcMetric"></select></label>
-            <label class="ctl">Cycle length <select id="dcPeriod"></select></label>
+            <label class="ctl" id="dcCycle">Cycle length <select id="dcPeriod"></select></label>
             <span class="quiet" id="dcStrength"></span>
           </div>
           <div class="note hidden" id="dcNote"></div>
@@ -2278,7 +2277,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   // room between the legend and the plot
   var legendGap = { id:"legendGap", beforeInit:function(ch){ if (!ch.legend) return; var fit = ch.legend.fit; ch.legend.fit = function(){ fit.call(this); if (this.options.display) this.height += 14; }; } };
   // writes the few values worth reading beside their points. One that would run into another is left out
-  function labelMarks(marks){ return { id:"labelMarks", afterDatasetsDraw:function(ch){
+  function labelMarks(marks){ return { id:"labelMarks", marks:marks, afterDatasetsDraw:function(ch){
     var g = ch.ctx, A = ch.chartArea, taken = [];
     marks.forEach(function(m){
       var p = ch.getDatasetMeta(m.set||0).data[m.i]; if (!p || !ch.isDatasetVisible(m.set||0)) return; g.save();
@@ -2386,9 +2385,9 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   // a table has arrived: work out sensible starting choices and draw everything
   function useTable(res, name){
     state.table = res.table; state.fileName = name; state.sheets = res.sheets || null; state.sheet = res.sheet || null;
-    state.f = { cat:Object.create(null), num:Object.create(null), date:Object.create(null) };
+    waiting = null; state.f = { cat:Object.create(null), num:Object.create(null), date:Object.create(null) };
     ["chartX","chartY","split","dateCol","shownGran","distColName","topColName","dcMetric","dcPeriod","clX","clY","clK","sortCol"].forEach(function(k){ state[k] = null; });
-    state.ma = 0; state.forecast = 0; state.gran = "auto"; state.agg = null; state.type = null;
+    state.ma = 0; state.forecast = 0; state.gran = "auto"; state.agg = null; state.type = null; state.typePicked = false;
     state.pivot = { rowDim:null, colDim:"", val:null, agg:null, rowGran:"month" }; state.change = { compare:"prev", dim:"" }; state.pills = null;
     state.edit = { cat:null, num:null, date:null }; state.find = ""; state.search = ""; state.sortDir = 1; state.page = 1; $("tableSearch").value = "";
     settle();
@@ -2412,10 +2411,11 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     function keep(v, list, dflt){ return list.indexOf(v) >= 0 ? v : (dflt === undefined ? (list[0]||null) : dflt); }
     state.dateCol = keep(state.dateCol, state.dates);
     state.chartX = keep(state.chartX, state.dates.concat(state.cats, state.nums), state.dateCol || group[0] || state.nums[0] || null);
+    if (state.nums.length === 1 && state.chartX === state.nums[0]) state.chartX = state.dateCol || group[0] || state.chartX;
     var counted = !state.chartY; state.chartY = keep(state.chartY, state.nums, main === state.chartX ? (state.nums[1] || main) : main);
-    if (counted && state.chartY){ state.agg = null; if (state.by[state.chartX].type === "date") state.type = null; } // the first number to arrive ends the counting of rows
+    if (counted && state.chartY) state.agg = null; // the first number to arrive ends the counting of rows
     if (!state.agg || !state.nums.length) state.agg = defaultAgg(state.chartY);
-    if (!state.type) state.type = state.by[state.chartX].type === "date" ? defaultType(state.agg) : "bar";
+    if (!state.typePicked) state.type = state.by[state.chartX].type === "date" ? defaultType(state.agg) : "bar";
     if (state.by[state.chartX].type === "date") state.dateCol = state.chartX; // the figures follow the date in the title
     state.split = keep(state.split, state.cats.filter(function(c){ return c !== state.chartX; }), null);
     state.distColName = keep(state.distColName, state.nums, main); state.topColName = keep(state.topColName, state.cats.concat(state.dates), group[0] || state.dates[0] || null);
@@ -2434,7 +2434,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     if (as.type !== "categorical" && next.min === null){ renderTypes(); setStatus("Nothing in "+name+" can be read that way, so it stays as it was"); return; }
     state.opts.types[name] = as; state.table.cols[i] = next;
     if (state.table.cols[i].type !== c.type || choice === "dmy" || choice === "mdy") ["cat","num","date"].forEach(function(k){ delete state.f[k][name]; });
-    if (state.chartY === name){ state.agg = null; if (state.by[state.chartX].type === "date") state.type = null; } if (state.pivot.val === name) state.pivot.agg = null;
+    if (state.chartY === name) state.agg = null; if (state.pivot.val === name) state.pivot.agg = null;
     settle(); buildControls(); buildFilters(); renderAll();
     var now = state.table.cols[i]; setStatus(now.bad ? count(now.bad, "cell")+" in "+name+" couldn't be read that way" : name+" is now read as "+typeName(state.by[name]).toLowerCase());
     if (state.duck.ready) sqlReRegister();
@@ -2481,7 +2481,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   }
 
   function resetApp(){
-    state.reading++; closePop(); state.table = null; state.bytes = null; state.sel = new Int32Array(0); renderToken++;
+    waiting = null; state.reading++; closePop(); state.table = null; state.bytes = null; state.sel = new Int32Array(0); renderToken++;
     Object.keys(charts).forEach(destroyChart);
     showDash(false); setBusy(null);
     $("pasteArea").value = ""; $("pastePanel").classList.remove("open"); $("pasteToggle").setAttribute("aria-expanded", "false");
@@ -2586,7 +2586,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   function isSheet(){ return window.innerWidth <= 620; } // the same width as in the styles
   function placePop(){
     if (!state.open) return; var b = state.open === "+" ? $("addFilter") : pillButton(state.open), pop = $("pop"), r = b && b.getBoundingClientRect(); if (!r) return;
-    var top = Math.max(8, r.bottom+8); pop.style.maxHeight = isSheet() ? "" : Math.min(500, Math.max(160, window.innerHeight-top-12))+"px";
+    var top = Math.max(8, r.bottom+8); if (!isSheet() && window.innerHeight-top < 172) top = Math.max(8, window.innerHeight-172); pop.style.maxHeight = isSheet() ? "" : Math.min(500, Math.max(160, window.innerHeight-top-12))+"px";
     pop.style.top = top+"px"; pop.style.left = Math.max(12, Math.min(r.left, window.innerWidth-pop.offsetWidth-12))+"px";
   }
   function fillPop(except){
@@ -2601,9 +2601,14 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     if (all) delete state.f.cat[name]; else state.f.cat[name] = allow;
   }
   // Leaving a box by clicking something: the box reports its change while the button is held down. A redraw at that moment
-  // would move or replace what is being clicked, and the click would be lost. So the filter counts at once, but the redraw waits
-  var pressing = false;
-  function afterPress(fn){ if (!pressing){ fn(); return; } document.addEventListener("pointerup", function(){ setTimeout(fn, 0); }, { once:true, capture:true }); }
+  // would move or replace what is being clicked, and the click would be lost. So the filter counts at once, but the redraw
+  // waits for the click, one frame longer because Chart.js handles clicks on a frame, and never longer than a moment.
+  // Exports and the report call flush() first, so they never work with the rows from before the change
+  var pressing = false, waiting = null, waitT = 0;
+  function flush(){ clearTimeout(waitT); waitT = 0; var fn = waiting; waiting = null; if (fn) fn(); }
+  function soon(){ requestAnimationFrame(function(){ setTimeout(flush, 0); }); }
+  function afterPress(fn){ waiting = fn; if (!pressing) soon(); else if (!waitT) waitT = setTimeout(flush, 800); }
+  function released(){ pressing = false; if (waiting) soon(); }
   function filterChanged(from){ if (!state.table) return; steady(function(){ redrawFiltered(from); }); }
   function redrawFiltered(from){ state.page = 1; if (state.open) fillPop(from); renderAll(); placePop(); } // from: the kind of filter being used, whose own controls stay as they are
   // clicking a bar: show only that value, and clicking it again brings the rest back
@@ -2656,11 +2661,12 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     function paint(r){ box[0].value = r.min; box[1].value = r.max; bar[0].value = r.min; bar[1].value = r.max; track(); }
     [bar[0],bar[1]].forEach(function(b){ b.min = lo; b.max = hi; }); paint(now);
     function set(a, b, live){
+      if (state.by[name] !== c) return; // another file has been opened meanwhile
       if (a > b){ var t = a; a = b; b = t; }
       a = Math.max(lo, a); b = Math.min(hi, b);
       if (a <= lo && b >= hi) delete state.f.num[name]; else state.f.num[name] = { min:a, max:b };
       if (!live) paint({ min:a, max:b });
-      cancelAnimationFrame(queued); queued = requestAnimationFrame(function(){ if (live) filterChanged("num"); else afterPress(function(){ filterChanged("num"); }); });
+      cancelAnimationFrame(queued); if (live) queued = requestAnimationFrame(function(){ filterChanged("num"); }); else afterPress(function(){ filterChanged("num"); });
     }
     function typed(){ var a = box[0].value.trim() === "" ? lo : +box[0].value, b = box[1].value.trim() === "" ? hi : +box[1].value; if (isFinite(a) && isFinite(b)) set(a, b); } // an empty box means no limit, not 0
     box[0].addEventListener("change", typed); box[1].addEventListener("change", typed);
@@ -2688,6 +2694,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     box[0].value = isoDay(Math.max(now.from, c.min)); box[1].value = isoDay(Math.min(now.to, c.max));
     [0,1].forEach(function(i){ box[i].min = isoDay(c.min); box[i].max = isoDay(c.max);
       box[i].addEventListener("change", function(){
+        if (state.by[name] !== c) return;
         var a = core.parseDateValue(box[0].value, "dmy"), b = core.parseDateValue(box[1].value, "dmy"); a = a === null ? c.min : a; b = b === null ? c.max : dayEnd(b);
         if (new Date(a).getFullYear() < 1000 || new Date(b).getFullYear() < 1000) return; // still typing the year
         if (a > b){ var t = a; a = new Date(b).setHours(0,0,0,0); b = dayEnd(t); }
@@ -2830,7 +2837,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   /* ---- main chart ---- */
   // the insights quote the forecast on the chart, so the two are always redrawn together
   function refreshChart(){ syncChartControls(); renderMainChart(); renderInsights(); }
-  function refreshAll(){ syncChartControls(); renderMeta(); renderStats(); renderMainChart(); renderInsights(); renderChanges(); } // the measure or the time line changed
+  function refreshAll(){ syncChartControls(); renderMeta(); renderStats(); renderMainChart(); renderInsights(); renderChanges(); drawHeavy("sec-decompose"); } // the measure or the time line changed
 
   function renderMainChart(){
     var X = state.chartX, agg = state.agg, Y = state.chartY, xCol = state.by[X];
@@ -2862,7 +2869,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
         segment: part > 0 || part0 === 0 ? { borderDash:function(c){ return c.p1DataIndex === part || c.p0DataIndex === part0 ? [4,5] : undefined; } } : undefined,
         pointRadius:function(c){ return isBar ? 0 : odd[c.dataIndex] ? 5 : single ? 4 : 0; }, pointHoverRadius:6, pointBackgroundColor:function(c){ return odd[c.dataIndex] ? H.neg : H.signal; }, pointBorderColor:function(c){ return odd[c.dataIndex] ? H.surface : H.signal; } }];
       if (isDate && !isBar && L > 2){ // write the few values worth reading on the line itself
-        var top = -1; values.forEach(function(x, i){ if (x != null && i !== part && i !== part0 && (top < 0 || x > values[top])) top = i; });
+        var top = -1; values.forEach(function(x, i){ if (x != null && (top < 0 || x > values[top])) top = i; }); // an unfinished period counts too: it can only be the highest already
         if (top >= 0) marks.push({ i:top, text:"Highest "+fmtCompact(values[top]) });
         if (!state.forecast && last !== top && values[last] != null) marks.push({ i:last, text:fmtCompact(values[last]) });
         for (var o in odd) if (+o !== top && +o !== last) marks.push({ i:+o, text:"Unusual", below:odd[o] < 0, odd:true });
@@ -2910,7 +2917,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     var step = Math.max(1, all/2500), next = 0, k = 0;
     for (i=0;i<sel.length;i++){ var x = a[sel[i]], y = b[sel[i]]; if (x !== x || y !== y) continue; if (k++ >= next){ pts.push({ x:x, y:y }); next += step; } }
     $("mainTitle").textContent = Y+" against "+X; setSub([]);
-    if (X === Y){ destroyChart("main"); showChartNote("mainNote","mainChart",emptyNote("Pick two different measures.", "Both axes are set to "+esc(X)+".")); return; }
+    if (X === Y){ destroyChart("main"); showChartNote("mainNote","mainChart",state.nums.length < 2 ? emptyNote("There is only one column to chart.", "How its values are spread is shown further down.") : emptyNote("Pick two different measures.", "Both axes are set to "+esc(X)+".")); return; }
     if (!pts.length){ noRows("main", "mainNote", "mainChart"); return; }
     hideChartNote("mainNote","mainChart");
     var ln = core.linreg(a, b, sel), r = core.pearson(a, b, sel), data = [{ label:"Rows", data:pts, backgroundColor:hexA(H.signal, pts.length > 600 ? 0.4 : 0.65), borderColor:"transparent", pointRadius:pts.length > 600 ? 2 : 3.5 }];
@@ -3008,7 +3015,9 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     }
     if (D && metric){
       var ts = series(metric, agg), M = core.modelSeries(ts, agg), y = M.y, n = y.length, L = ts.labels.slice(M.from), even = core.perDay(ts, M, agg);
-      if (n >= 3){ var hi = 0, lo = 0; for (var i=1;i<n;i++){ if (y[i] > y[hi]) hi = i; if (y[i] < y[lo]) lo = i; } if (y[hi] !== y[lo]) say((ts.gran === "week" ? "The week of " : "")+esc(L[hi])+" was the highest"+(ts.gran === "week" ? "" : " "+ts.gran), " at "+fmtCompact(y[hi])+". The lowest was "+esc(L[lo])+" at "+fmtCompact(y[lo])+"."); }
+      if (n >= 3){ var hi = 0, lo = 0; for (var i=1;i<n;i++){ if (y[i] > y[hi]) hi = i; if (y[i] < y[lo]) lo = i; } if (y[hi] !== y[lo]){
+        var peak = hi+M.from, cut = false; [ts.partialFirst && agg !== "average" ? 0 : -1, ts.partialLast && agg !== "average" ? ts.values.length-1 : -1].forEach(function(i){ if (i >= 0 && ts.values[i] > ts.values[peak]){ peak = i; cut = true; } }); // a period cut off at the edge that is above them all
+        say((ts.gran === "week" ? "The week of " : "")+esc(ts.labels[peak])+" was the highest"+(ts.gran === "week" ? "" : " "+ts.gran), " at "+fmtCompact(ts.values[peak])+(cut ? ", although it is incomplete" : "")+". The lowest was "+esc(L[lo])+" at "+fmtCompact(y[lo])+"."); } }
       if (core.clearSeason(even.y, ts.period)) say("There is a "+(ts.gran === "day" ? "weekly" : ts.gran === "hour" ? "daily" : "yearly")+" pattern", " in "+word+" that repeats every "+count(ts.period, ts.gran)+".");
       if (n >= 6){ // a direction only counts if it stands out from the ups and downs
         var line = core.linreg(y.map(function(_, i){ return i; }), y), level = y.reduce(function(a,x){ return a+Math.abs(x); }, 0)/n, per = level ? line.slope/level*100 : 0;
@@ -3072,16 +3081,17 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   function renderDecompose(){
     var note = $("dcNote"), names = ["dcObserved","dcTrend","dcSeasonal","dcResidual"];
     function bail(msg){ note.textContent = msg; show("dcNote", true); $("sec-decompose").classList.add("bare"); $("dcPanels").style.display = "none"; $("dcStrength").textContent = ""; names.forEach(destroyChart); }
+    show("dcTools", state.dateCol && state.nums.length); show("dcCycle", false);
     if (!state.dateCol){ bail("Decomposition needs a date column. If one was missed, set its type under Columns."); return; }
     if (!state.nums.length){ bail("Decomposition needs a numeric measure."); return; }
-    var metric = state.dcMetric = state.nums.indexOf(state.dcMetric) >= 0 ? state.dcMetric : state.chartY, agg = defaultAgg(metric);
+    var metric = state.nums.indexOf(state.dcMetric) >= 0 ? state.dcMetric : state.chartY, agg = defaultAgg(metric);
     fillSelect("dcMetric", state.nums, metric);
     var ts = series(metric, agg), M = core.modelSeries(ts, agg), y = M.y, n = y.length;
     var valid = [4,5,6,7,12,24,52,ts.period].filter(function(p, i, a){ return p >= 2 && 2*p <= n && a.indexOf(p) === i; }).sort(function(a,b){ return a-b; });
     if (!valid.length){ bail("Not enough history to decompose: it needs at least two full cycles, and this view has "+count(n, ts.gran)+". Try widening the filters."); return; }
     var period = state.dcPeriod = valid.indexOf(state.dcPeriod) >= 0 ? state.dcPeriod : valid.indexOf(ts.period) >= 0 ? ts.period : (valid.filter(function(p){ return core.hasSeason(y, p); })[0] || valid[0]);
     $("dcPeriod").innerHTML = valid.map(function(p){ return "<option value='"+p+"'>"+p+" "+ts.gran+"s</option>"; }).join(""); $("dcPeriod").value = period;
-    var dc = core.decompose(y, period), labels = ts.labels.slice(M.from, M.from+n); show("dcNote", false); $("sec-decompose").classList.remove("bare"); $("dcPanels").style.display = "";
+    var dc = core.decompose(y, period), labels = ts.labels.slice(M.from, M.from+n); show("dcNote", false); show("dcCycle", true); $("sec-decompose").classList.remove("bare"); $("dcPanels").style.display = "";
     miniLine("dcObserved", labels, y, C.signal, { name:metric+" observed" }); miniLine("dcTrend", labels, dc.trend, C.signal, { name:"Trend" }); miniLine("dcSeasonal", labels, dc.seasonal, C.signal, { name:"Seasonal pattern" }); miniLine("dcResidual", labels, dc.residual, C.other, { name:"Residual", showX:true, bar:true });
     function word(x){ return x >= 0.6 ? "strong" : x >= 0.3 ? "moderate" : "weak"; }
     $("dcStrength").innerHTML = "Trend is <b>"+word(dc.trendStrength)+"</b> ("+dc.trendStrength.toFixed(2)+"), repeating pattern is <b>"+(core.clearSeason(core.perDay(ts, M, agg).y, period) ? word(dc.seasonalStrength) : "not proven")+"</b> ("+dc.seasonalStrength.toFixed(2)+")";
@@ -3139,6 +3149,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     note.textContent = measure+" \u00b7 "+count(res.rowDistinct, isDate ? "period" : "group")+(res.hasCol ? " \u00b7 "+res.colDistinct+" of "+P.colDim : "")+(res.rowTrunc ? " \u00b7 rows capped to top 250" : "")+(res.colTrunc ? " \u00b7 columns capped to top 30" : "")+(res.rowTrunc || res.colTrunc ? ", "+margin.toLowerCase()+"s cover everything" : "");
   }
   function exportPivotCsv(){
+    flush();
     var P = state.pivot, res = computePivot(), margin = pivotMargin(); if (!res.rowKeys.length){ setStatus("Nothing to export"); return; }
     var head = [P.rowDim].concat(res.hasCol ? res.colKeys.concat(margin) : [P.agg === "count" ? "count" : P.agg+" of "+P.val]);
     var rows = res.rowKeys.map(function(k, i){ return [k].concat(res.hasCol ? res.matrix[i].concat(res.rowTotals[i]) : [res.rowTotals[i]]); });
@@ -3382,6 +3393,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   function baseName(){ return state.fileName.replace(/\.[^.]+$/,"") || "gridline"; }
   function saveCsv(fields, rows, suffix){ downloadBlob(new Blob(["\uFEFF"+core.toCsv(fields, rows)], { type:"text/csv;charset=utf-8" }), baseName()+suffix); } // the mark at the start makes Excel read ₹ and Hindi correctly
   function exportPng(){
+    flush();
     var ch = charts.main; if (!ch){ setStatus("Nothing to export yet"); return; }
     var src = $("mainChart"), out = el("canvas"), g, a = el("a"); out.width = src.width; out.height = src.height; g = out.getContext("2d");
     g.fillStyle = H.surface; g.fillRect(0, 0, out.width, out.height); g.drawImage(src, 0, 0); // the chart itself is transparent
@@ -3390,6 +3402,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     setStatus("Chart saved as PNG");
   }
   function exportCsv(){
+    flush();
     var rows = tableRows(); if (!rows.length){ setStatus("No rows to export"); return; }
     var cols = state.table.cols;
     saveCsv(state.fields, Array.from(rows).map(function(r){ return cols.map(function(c){ return c.dict[c.codes[r]]; }); }), "-filtered.csv");
@@ -3398,7 +3411,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   // The report is the dashboard itself with the controls stripped away, laid out for paper in light colours
   var beforePrint = null;
   function printStart(){
-    if (!state.table || beforePrint) return;
+    if (!state.table || beforePrint) return; flush();
     closePop(); beforePrint = { theme:document.documentElement.getAttribute("data-theme") };
     var on = []; ["cat","num","date"].forEach(function(k){ for (var name in state.f[k]) on.push(name+": "+filterText(k, name)); });
     $("printHead").innerHTML = "<h1>"+esc(state.fileName)+"</h1><p>"+count(state.sel.length, "row")+(state.sel.length !== state.table.n ? " of "+fmtFull(state.table.n) : "")+(on.length ? " \u00b7 "+esc(on.join(" \u00b7 ")) : "")+" \u00b7 printed "+core.bucketLabel(Date.now(), "day")+"</p>"+($("readNotes").classList.contains("hidden") ? "" : "<ul>"+[].map.call($("readNotes").querySelectorAll("li"), function(li){ var c = li.cloneNode(true); [].forEach.call(c.querySelectorAll("button"), function(b){ b.remove(); }); return "<li>"+c.innerHTML+"</li>"; }).join("")+"</ul>");
@@ -3448,19 +3461,19 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     // main chart
     on("cX", "change", function(){
       var was = state.by[state.chartX].type, day = state.dateCol, pick = state.axis.cX[+this.value], now = state.by[pick.col].type; state.chartX = pick.col; if (pick.gran) state.gran = pick.gran;
-      if (now === "date"){ if (pick.col !== state.dateCol) state.shownGran = null; state.dateCol = pick.col; if (was !== "date") state.type = defaultType(state.agg); }
+      if (now === "date"){ if (pick.col !== state.dateCol) state.shownGran = null; state.dateCol = pick.col; if (was !== "date" && !state.typePicked) state.type = defaultType(state.agg); }
       if (now === "numeric" && state.chartY === state.chartX){ measureTo(state.nums.filter(function(n){ return n !== state.chartX; })[0]); $("cY").value = state.chartY; }
       if (state.dateCol !== day){ syncChartControls(); renderAll(); } else refreshAll(); // another time line: everything over time changes
     });
     // a choice still at its default moves on to the new default; one that was made by hand stays
-    function aggTo(agg){ if (state.by[state.chartX].type === "date" && state.type === defaultType(state.agg)) state.type = defaultType(agg); state.agg = agg; }
+    function aggTo(agg){ if (state.by[state.chartX].type === "date" && !state.typePicked) state.type = defaultType(agg); state.agg = agg; }
     function measureTo(name){ var was = defaultAgg(state.chartY); state.chartY = name; if (state.agg === was) aggTo(defaultAgg(name)); }
     on("cY", "change", function(){ measureTo(this.value); refreshAll(); });
     on("cAgg", "change", function(){ aggTo(state.nums.length ? this.value : "count"); refreshAll(); });
     on("cSplit", "change", function(){ state.split = this.value || null; refreshChart(); });
     on("cMa", "change", function(){ state.ma = +this.value; if (state.ma) state.forecast = 0; refreshChart(); });
     on("cFc", "change", function(){ state.forecast = +this.value; if (state.forecast) state.ma = 0; refreshChart(); });
-    onSeg("typeSeg", "data-type", function(v){ state.type = v; refreshChart(); });
+    onSeg("typeSeg", "data-type", function(v){ state.type = v; state.typePicked = true; refreshChart(); });
     on("distCol", "change", function(){ state.distColName=this.value; renderDist(); });
     on("topCol", "change", function(){ state.topColName=this.value; renderTop(); renderInsights(); });
     on("topBody", "click", function(e){ var b = e.target.closest("button"); if (b) toggleOnly(state.topColName, +b.getAttribute("data-code")); });
@@ -3474,9 +3487,9 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
     on("clearFilters", "click", clearFilters);
     on("pills", "click", function(e){ var b = e.target.closest("button"), k; if (!b) return; if (b.id === "addFilter") openPop("+"); else if ((k = b.getAttribute("data-kind"))){ closePop(); delete state.f[k][b.getAttribute("data-col")]; filterChanged(); } else openPop(b.getAttribute("data-col")); });
     on("addFilterBody", "click", function(e){ var b = e.target.closest("[data-add]"); if (!b) return; var name = b.getAttribute("data-add"); state.pills.push(name); closePop(); renderPills(); if (pillButton(name).scrollIntoView) pillButton(name).scrollIntoView({ block:"nearest", inline:"nearest" }); openPop(name); });
-    document.addEventListener("keydown", function(e){ if (e.key === "Escape") closePop(true); });
+    document.addEventListener("keydown", function(e){ if (pressing) released(); if (e.key === "Escape") closePop(true); }, true); // typing means that no button is held, even if its release was never seen
     document.addEventListener("pointerdown", function(e){ pressing = true; if (state.open && !e.target.closest("#pop") && !e.target.closest("#pills") && e.target !== $("veil")) closePop(); }, true);
-    ["pointerup","pointercancel"].forEach(function(t){ document.addEventListener(t, function(){ pressing = false; }, true); });
+    ["pointerup","pointercancel","dragend","contextmenu"].forEach(function(t){ document.addEventListener(t, released, true); }); window.addEventListener("blur", released);
     on("veil", "click", function(){ closePop(); }); // not on pointerdown: the veil would be gone before the tap ends, and the tap would press what is under it
     window.addEventListener("resize", placePop, { passive:true }); window.addEventListener("scroll", placePop, { passive:true });
 
