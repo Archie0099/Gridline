@@ -681,7 +681,7 @@ console.log('\n== readText: lines around the table in bank and ledger exports ==
 })();
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
-console.log('\n== readText: found in review ==');
+console.log('\n== readText: last rows, small groups and named totals ==');
 (function () {
   const S = txt => txt.replace(/ \/ /g, '\n') + '\n', R = (txt, o) => { const t = G.readText(S(txt), o); return [t.n].concat(t.cols.filter(c => c.num && c.kind === 'sum').map(c => +Array.from(c.num).reduce((a, v) => a + (v || 0), 0).toFixed(2))); };
   const has = (txt, k) => G.readText(S(txt)).notes.filter(n => n.kind === k).map(n => n.n);
@@ -729,7 +729,7 @@ console.log('\n== readText: found in review ==');
 })();
 function by2(t) { const v = t.cols.find(c => c.num).num, tx = t.cols.filter(c => !c.num); return Array.from({ length: t.n }, (_, i) => tx.map(c => c.dict[c.codes[i]]).concat(v[i]).join(' ')); }
 
-console.log('\n== readText: found in the second review ==');
+console.log('\n== readText: pivots, bank summaries and round amounts ==');
 (function () {
   const S = txt => txt.replace(/ \/ /g, '\n') + '\n', R = (txt, o) => { const t = G.readText(S(txt), o); return [t.n].concat(t.cols.filter(c => c.num && c.kind === 'sum').map(c => +Array.from(c.num).reduce((a, v) => a + (v || 0), 0).toFixed(2))); };
   const table = (txt, o) => { const t = G.readText(S(txt), o); return Array.from({ length: t.n }, (_, i) => t.cols.map(c => c.dict[c.codes[i]] || '-').join(' ')); };
@@ -770,7 +770,7 @@ console.log('\n== readText: found in the second review ==');
   eq('a stock moved by an amount marked In or Out', (() => { let b = 500, k = 3; const L = ['Date,Move,Bags,Stock']; for (let i = 0; i < 40; i++) { k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff; const a = k % 90 + 1, c = (k >> 8) % 3 > 0; b += c ? a : -a; L.push([pad2(i % 28 + 1) + '/04/2026', c ? 'In' : 'Out', a, b].join()); } const t = G.readText(L.join('\n')); return G.isRunning(G.tableView(t, null), 'Stock', ['Bags', 'Stock'], ['Move']); })(), true);
 })();
 
-console.log('\n== readText: layouts seen in other people\'s sample files ==');
+console.log('\n== readText: bank statement and trial balance layouts ==');
 (function () {
   const S = txt => txt.replace(/ \/ /g, '\n') + '\n', sumsOf = t => t.cols.filter(c => c.num && c.kind === 'sum').map(c => +Array.from(c.num).reduce((a, v) => a + (v || 0), 0).toFixed(2)), R = (txt, o) => { const t = G.readText(S(txt), o); return [t.n].concat(sumsOf(t)); };
   const hdfc = 'Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance / ' + [1, 2, 3, 4, 5, 6].map(d => '0' + d + '/09/26,NEFT ' + d + ',REF' + d + ',0' + d + '/09/26,' + (d % 2 ? d * 1000 + '.50' : '') + ',' + (d % 2 ? '' : d * 500 + '.25') + ',' + (24000 + 7 * d * d) + '.00').join(' / ');
