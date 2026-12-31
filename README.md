@@ -25,7 +25,7 @@ Open the live demo and press "Try sample data", or download gridline.html and op
 
 ## How it works
 
-Gridline is a single self-contained HTML file (about 3,700 lines of HTML, CSS, and JavaScript), with no framework, no build step, and no backend. Each column is stored as its distinct values plus a code per row, so text is parsed once and every filter works on typed arrays. Large files are read in a background worker. Data is processed locally and never leaves the browser.
+Gridline is a single self-contained HTML file (about 3,800 lines of HTML, CSS, and JavaScript), with no framework, no build step, and no backend. Each column is stored as its distinct values plus a code per row, so text is parsed once and every filter works on typed arrays. Large files are read in a background worker. Data is processed locally and never leaves the browser.
 
 The forecast is an average of three simple methods with any repeating season taken out first. On the 3,003 series of the M3 forecasting competition its average error (sMAPE) is 13.05, level with Theta, the best of the 24 contest entries published in the Mcomp package, and its 95% range contains the actual value 94.9% of the time. forecast-benchmark.js reproduces those numbers.
 

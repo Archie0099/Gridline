@@ -896,6 +896,7 @@ console.log('\n== readText: title lines, voucher numbers and totals that do not 
   eq('open rows made of the words of a summary', [',Debit,Credit,Deposit,', ',Opening Balance,Opening Balance,Opening Balance,', ',Opening Balance,Garg,Cash,'].map(x => T(reg + ' / ' + x).n), [6, 6, 6]);
   eq('round figures that agree by chance are asked about', kinds(T('Item,Amount / Rent,1000 / Shop,500 / Godown,500 / Freight,500 / Labour,500 / Grand Total,1500')), ['maybe2', 'totals1']);
   eq('so is a report with a line that stands alone', kinds(T('Particulars,Amount / Loans,30123 / Bank,10023 / Cousin,20100 / Creditors,70456 / Garg,30056 / Gill,40400 / Profit,9111 / Grand Total,109690')), ['maybe2', 'totals1']);
+  eq('nor when every group has one line', kinds(T('Particulars,Amount / Loans,300 / Bank,300 / Creditors,700 / Garg,700 / Profit,51 / Rent,62 / Tax,73 / Grand Total,1186', { groupTotals: true })).filter(k => /grouped/.test(k)), []);
   eq('nor when several lines stand alone', kinds(T('Particulars,Amount / Loans,300 / Bank,100 / Cousin,200 / Creditors,700 / Garg,300 / Gill,400 / Profit,51 / Rent,62 / Tax,73 / Grand Total,1186', { groupTotals: true })).filter(k => /grouped/.test(k)), []);
   eq('the names of groups are not offered to be repeated', kinds(T('Particulars,Amount / Capital Account,900 / Loans,3000 / Bank,1000 / Cousin,2000 / Creditors,700 / Garg,300 / Gill,400 / Grand Total,4600', { groupTotals: true })).filter(k => /grouped/.test(k)), []);
 })();
