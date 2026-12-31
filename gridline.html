@@ -1114,11 +1114,17 @@ footer{border-top:1px solid var(--line); margin-top:60px}
   // A running balance: each value is the one before plus or minus what came in or went out. One or two columns have to
   // explain nearly every step, always with the same signs and always from the same row. Adding balances up means nothing;
   // the latest one is what counts
-  function isRunning(v, name, nums){
+  function isRunning(v, name, nums, cats){
     var b = v.num(name), xs = nums.filter(function(x){ return x !== name; }).slice(0, 6).map(function(x){ return v.num(x); }), m = Math.min(v.n, 500), i, moves = [];
     function at(x, i){ return x[i] === x[i] ? x[i] : 0; }
     function near(p, q){ return Math.abs(p-q) <= 0.011+Math.abs(q)*1e-9; }
     xs.forEach(function(x, p){ [1,-1].forEach(function(s){ moves.push(function(i){ return s*at(x, i); }); xs.forEach(function(y, q){ if (q > p) [1,-1].forEach(function(t){ moves.push(function(i){ return s*at(x, i)+t*at(y, i); }); }); }); }); });
+    (cats || []).forEach(function(k){ // one amount, and a column that says which way it went
+      var c = v.cat(k), side = c.dict.map(function(s){ return /^(?:cr\.?|c|credit|deposit)$/i.test(s) ? 1 : /^(?:dr\.?|d|debit|withdrawal)$/i.test(s) ? -1 : 0; }), seen = [0,0];
+      if (c.dict.length > 8) return;
+      for (i=0;i<m;i++){ var code = c.codes[v.sel ? v.sel[i] : i]; if (side[code]) seen[side[code] > 0 ? 0 : 1]++; else if (code) return; }
+      if (seen[0] && seen[1]) xs.forEach(function(x){ [1,-1].forEach(function(s){ moves.push(function(i){ return s*side[c.codes[v.sel ? v.sel[i] : i]]*at(x, i); }); }); });
+    });
     return moves.some(function(f){ return [0,1].some(function(back){ // back: newest row first
       var hit = 0, seen = 0; for (i=1;i<m;i++){ var d = b[i]-b[i-1]; if (d !== d) continue; var e = back ? -f(i-1) : f(i); if (!d && !e) continue; seen++; if (near(d, e)) hit++; }
       return seen >= 4 && hit >= 0.9*seen;
@@ -1285,11 +1291,11 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     function addCol(j){ at[j] = 1; cols.push({ at:j, map:new Map([["",0]]), dict:[""], codes:new Int32Array(cap) }); }
     if (H.named) head[H.row].forEach(function(x, j){ x = x == null ? "" : String(x).replace(/\s+/g, " ").trim(); if (x){ names[j] = x; addCol(j); } });
     var skipped = 0; for (i=0;i<H.row;i++) if (filledCells(head[i])) skipped++;
-    var titled = Object.keys(names), again = 0, from = 0; // the header once more: two exports put in one file
+    var titled = Object.keys(names), same = []; // rows that say what the header says: two exports put in one file
     function isHeader(row){ return titled.length > 1 && titled.every(function(j){ return row[j] != null && String(row[j]).replace(/\s+/g, " ").trim() === names[j]; }); }
     function push(row){
       var any = false;
-      if (isHeader(row)){ if (!again++) from = n; return; }
+      if (isHeader(row)) same.push(n);
       for (var j=0;j<row.length;j++) if (at[j] === undefined && !isBlank(row[j])) addCol(j);
       if (n >= cap){ cap *= 2; cols.forEach(function(col){ var a = new Int32Array(cap); a.set(col.codes); col.codes = a; }); }
       for (var q=0;q<cols.length;q++){
@@ -1307,10 +1313,15 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     while ((r = next())) push(r);
     if (!n) return null;
 
-    if (again){
-      var met = new Set(), copies = 0;
-      for (r=0;r<n;r++){ var key = cols.map(function(col){ return col.codes[r]; }).join(); if (r >= from && met.has(key)) copies++; met.add(key); }
-      notes.push({ kind:"again", n:again, copies:copies });
+    // without figures or dates under some name, the "header" may be a first row like any other
+    if (same.length && cols.some(function(col){ return names[col.at] && !readsAsFigure(names[col.at]) && mostly(col, 0, n, readsAsFigure, 0.6); })){
+      var met = new Set(), copies = 0, stay = 0, next1 = 0;
+      for (r=0;r<n;r++){
+        if (r === same[next1]){ next1++; continue; }
+        var key = cols.map(function(col){ return col.codes[r]; }).join(); if (r > same[0] && met.has(key)) copies++; met.add(key);
+        for (i=0;i<cols.length;i++) cols[i].codes[stay] = cols[i].codes[r]; stay++;
+      }
+      n = stay; notes.push({ kind:"again", n:same.length, copies:copies });
     }
 
     // name every column and make the names unique
@@ -1320,10 +1331,19 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       used[name] = 1; col.name = name; col.map = null; list.push(col);
     });
 
-    var O = opts.keepTotals ? null : looseLines(list, n);
+    var O = opts.keepLoose ? null : looseLines(list, n);
     if (O){
       list.forEach(function(col){ col.codes = col.codes.slice(O.from, O.to); });
       notes.push({ kind:"loose", n:n-(O.to-O.from), such:O.such }); n = O.to-O.from;
+    }
+
+    // so would the total of a group printed above its rows
+    var P = opts.keepTotals ? null : totalsAbove(list, n);
+    if (P){
+      if (P.heads) list.unshift(P.heads);
+      list.forEach(function(col){ for (var a=0,b=0;a<n;a++) if (!P.is[a]) col.codes[b++] = col.codes[a]; });
+      if (P.heads){ var free = 2; while (used[P.heads.name]) P.heads.name = "Heading ("+(free++)+")"; used[P.heads.name] = 1; }
+      n -= P.n; notes.push({ kind:"above", n:P.n, such:P.such, into:list[0].name });
     }
 
     // a "Grand Total" line inside the data would double every sum
@@ -1337,20 +1357,22 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     if (!H.named) notes.push({ kind:"noheader" });
 
     // reports often put a name on a line of its own above its rows, or print it on the first of them only
-    var L = headingLines(list, n);
+    var L = headingLines(list, n, opts.headings);
     if (L && opts.headings){
-      var heads = { name:"Heading", map:new Map(), dict:[""], codes:new Int32Array(n) }, now = 0, keep = 0, again = 2; while (used[heads.name]) heads.name = "Heading ("+(again++)+")";
+      var heads = { name:"Heading", map:new Map(), dict:[""], codes:new Int32Array(n) }, now = 0, keep = 0, again = 2, alone = 0, lone = ""; while (used[heads.name]) heads.name = "Heading ("+(again++)+")";
       for (i=0;i<n;i++){
-        if (L.is[i]){ var h = list[0].dict[list[0].codes[i]]; now = heads.map.get(h); if (!now){ now = heads.dict.push(h)-1; heads.map.set(h, now); } continue; }
+        if (L.is[i]){ var h = list[0].dict[list[0].codes[i]]; now = heads.map.get(h); if (!now){ now = heads.dict.push(h)-1; heads.map.set(h, now); } if (i+1 >= n || L.is[i+1]){ alone++; lone = lone || h; } continue; }
         list.forEach(function(col){ col.codes[keep] = col.codes[i]; }); heads.codes[keep++] = now;
       }
-      n = keep; list.unshift(heads); notes.push({ kind:"headed", n:L.n });
+      n = keep; list.unshift(heads); notes.push({ kind:"headed", n:L.n, alone:alone, such:lone });
     } else if (L) notes.push({ kind:"headings", n:L.n, such:L.such });
-    if (opts.fillDown) list.forEach(function(col){
-      if (opts.fillDown.indexOf(col.name) < 0) return;
-      for (var a=1, put=0;a<n;a++) if (!col.codes[a] && col.codes[a-1]){ col.codes[a] = col.codes[a-1]; put++; }
-      notes.push({ kind:"filled", n:put, names:[col.name] });
-    });
+    if (opts.fillDown){ // a new name on the left starts a new group: what stood to the right of the old one ends there
+      var down = list.filter(function(col){ return opts.fillDown.indexOf(col.name) >= 0; }), carry = down.map(function(){ return 0; }), put = 0;
+      for (i=0;i<n;i++) for (var d=0, fresh=false;d<down.length;d++){
+        var had = down[d].codes[i]; if (had){ carry[d] = had; fresh = true; } else if (fresh) carry[d] = 0; else if (carry[d]){ down[d].codes[i] = carry[d]; put++; }
+      }
+      notes.push({ kind:"filled", n:put, names:down.map(function(col){ return col.name; }) });
+    }
 
     var types = opts.types || {}, built = list.map(function(col){ return buildColumn(col.name, col.dict, col.codes.slice(0, n), Object.prototype.hasOwnProperty.call(types, col.name) ? types[col.name] : null); });
     var once = opts.fillDown ? [] : printedOnce(built, n); if (once.length) notes.push({ kind:"grouped", n:built[0].counts[0], names:once });
@@ -1362,43 +1384,94 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     for (var j=0;j<row.length;j++){ if (isBlank(row[j])) continue; if (!/^\s*([*=_~#-])\1{5,}\s*$/.test(row[j])) return false; any = true; }
     return any;
   }
+  function readsAsDate(s){ return parseDateValue(s, "dmy") !== null || parseDateValue(s, "mdy") !== null; }
+  function readsAsFigure(s){ return toNumber(s) !== null || readsAsDate(s); }
+  function mostly(col, from, to, test, share){ var all = 0, ok = 0, step = Math.max(1, Math.floor((to-from)/500)); for (var i=from;i<to;i+=step){ var s = col.dict[col.codes[i]]; if (s && !MISSING.test(s)){ all++; if (test(s)) ok++; } } return all > 0 && ok >= (share || 0.9)*all; }
   // Lines that belong to the page and not to the table: a second line of column names, and what is printed under a statement.
-  // At the end that means the first column holds dates or numbers, this line has neither there, and it is one sentence alone
-  // or a small summary: a line of names with a line of figures filling the same cells below it
+  // Rows whose date is still open, or flats 2A and 2B, also stand at the end with a word in front, so an odd first cell proves
+  // nothing. Left out are whole sentences alone on their line, and a summary with all that follows it: names, and under
+  // them nothing but figures, in the first column too although dates belong there
   function looseLines(cols, n){
     if (cols.length < 3 || n < 3) return null;
     function text(c, i){ return cols[c].dict[cols[c].codes[i]]; }
-    function reads(s){ return toNumber(s) !== null || ["dmy","mdy"].some(function(o){ return parseDateValue(s, o) !== null; }); }
     function filled(i){ var a = []; for (var c=0;c<cols.length;c++) if (cols[c].codes[i]) a.push(c); return a; }
-    function mostly(c, from, to, test){ var all = 0, ok = 0, step = Math.max(1, Math.floor((to-from)/500)); for (var i=from;i<to;i+=step){ var s = text(c, i); if (s && !MISSING.test(s)){ all++; if (test(s)) ok++; } } return all > 0 && ok >= 0.9*all; }
-    function words(i){ return filled(i).every(function(c){ var s = text(c, i); return !MISSING.test(s) && !reads(s); }); }
-    var from = 0, to = n, i;
-    while (from < 2 && from < n-2 && words(from) && filled(from).every(function(c){ var s = text(c, from); return mostly(c, from+1, Math.min(n, from+2000), reads) && cols[c].codes.indexOf(cols[c].codes[from], from+1) < 0 && s; })) from++;
-    var isDate = function(s){ return parseDateValue(s, "dmy") !== null || parseDateValue(s, "mdy") !== null; }, isNum = function(s){ return toNumber(s) !== null; }, last = text(0, n-1);
-    if (last && !isDate(last)) [isDate, isNum].some(function(fits){
-      for (i=n; i>from+1 && n-i<40 && text(0, i-1) && !fits(text(0, i-1)); i--);
-      if (i === n || n-i >= 40 || !fits(text(0, i-1)) || !mostly(0, from, i, fits)) return false;
-      for (;to>i;){
-        var f = filled(to-1);
-        if (f.length === 1 && words(to-1)) to--;
-        else if (f.length > 2 && to-1 > i && words(to-2) && String(filled(to-2)) === String(f)) to -= 2;
-        else break;
+    function words(i){ return filled(i).every(function(c){ var s = text(c, i); return !MISSING.test(s) && !/\d/.test(s) && !readsAsFigure(s); }); }
+    var from = 0, to = n, i, k;
+    while (from < 2 && from < n-2 && words(from) && filled(from).every(function(c){ return mostly(cols[c], from+1, Math.min(n, from+2000), readsAsFigure) && cols[c].codes.subarray(0, n).indexOf(cols[c].codes[from], from+1) < 0; })) from++;
+    var last = text(0, n-1), dated = readsAsDate;
+    if (!readsAsDate(last)) for (var pass=0;pass<2;pass++){
+      var fits = pass ? function(s){ return toNumber(s) !== null; } : dated;
+      for (i=n; i>from+1 && n-i<40 && !fits(text(0, i-1)); i--);
+      if (i === n || !fits(text(0, i-1)) || !mostly(cols[0], from, i, fits)) continue;
+      for (k=i; !pass && k<n-1; k++){
+        var f = filled(k), g = filled(k+1);
+        if (f.length > 2 && g.length > 2 && g[0] === 0 && f[0] === 0 && words(k) && g.every(function(c){ return f.indexOf(c) >= 0 && toNumber(text(c, k+1)) !== null; })){ to = k; while (to > i && filled(to-1).length === 1) to--; break; }
       }
-      return true;
+      if (to === n) while (to > i && filled(to-1).length === 1 && text(0, to-1) && !fits(text(0, to-1)) && (pass ? /(?:\S+\s+){3}\S/ : /^(?=.{12})\S+\s+\S/).test(text(0, to-1))) to--;
+      break;
+    }
+    return from || to < n ? { from:from, to:to, such:from ? text(filled(0)[0], 0) : text(filled(to)[0], to) } : null;
+  }
+  // Totals of a group printed above its rows, as Excel pivots do, either in one column or with the rows' names one column
+  // further right. Every one of them has to equal the rows below it, or nothing is touched. The rows get the group's name
+  function totalsAbove(cols, n){
+    if (n < 3 || n > 50000 || cols.length < 2) return null;
+    var compact = /^row labels$/i.test(cols[0].name), adds = [], i, a;
+    cols.slice(compact ? 1 : 2).forEach(function(col){
+      if (measureKind(col.name) !== "sum" || isIdName(col.name) || !mostly(col, 0, n, function(s){ return toNumber(s) !== null; })) return;
+      var val = col.dict.map(function(s){ return toNumber(s) || 0; }), dp = 0; col.dict.forEach(function(s){ var m = /\.(\d+)$/.exec(s); if (m) dp = Math.max(dp, Math.min(12, m[1].length)); });
+      adds.push({ v:function(i){ return val[col.codes[i]]; }, tol:0.51*Math.pow(10, -dp) });
     });
-    return from || to < n ? { from:from, to:to, such:from ? text(filled(0)[0], 0) : text(0, to) } : null;
+    if (!adds.length) return null;
+    function label(c, i){ return cols[c].dict[cols[c].codes[i]]; }
+    function equal(s, i){ return adds.every(function(x, a){ return Math.abs(s[a]-x.v(i)) <= x.tol+Math.abs(s[a])*1e-9; }) && adds.some(function(x){ return x.v(i); }); }
+    function none(){ return adds.map(function(){ return 0; }); }
+    function add(s, i){ adds.forEach(function(x, a){ s[a] += x.v(i); }); return s; }
+    var is = new Uint8Array(n), found = 0, end = n, such = "";
+    while (end > 0 && lineKind(label(0, end-1)) === 2) end--;
+    if (compact){
+      if (end !== n-1) return null; // Excel closes a pivot with a grand total, and it is the proof that the groups were read right
+      var zero = function(i){ return adds.every(function(x){ return !x.v(i); }); };
+      // the last line that belongs to line i, when there are `depth` levels from here down; -1 if the figures don't fit
+      var reach = function(i, depth){
+        if (depth === 1) return i;
+        for (var s=none(), p=i+1;p<end;){ var e = reach(p, depth-1); if (e < 0) return -1; add(s, p); p = e+1; if (equal(s, i)){ while (depth === 2 && p < end && zero(p)) p++; return p-1; } }
+        return -1;
+      };
+      for (var depth=1, fits=false;depth<=6 && !fits;depth++){ // every branch of a pivot is equally deep. Depth 1 means there are no groups
+        var all = none(), at = 0, lines = []; while (at < end){ var e = reach(at, depth); if (e < 0) break; add(all, at); lines.push(at); at = e+1; }
+        fits = at === end && equal(all, end);
+      }
+      if (!fits || depth === 2) return null;
+      (function mark(from, to, d){ for (var p=from;p<=to;){ var e = reach(p, d); if (d > 1){ is[p] = 1; found++; mark(p+1, e, d-1); } p = e+1; } })(0, end-1, depth-1);
+      var heads = { name:"Heading", dict:[""], codes:new Int32Array(cols[0].codes.length) }, now = 0;
+      for (i=0;i<end;i++){ if (is[i]){ now = heads.dict.push(label(0, i))-1; such = such || label(0, i); } else heads.codes[i] = now; }
+      return { is:is, n:found, such:such, heads:heads };
+    }
+    if (!cols[0].codes[0]) return null;
+    var sum = none(), kids = 0, top = -1;
+    for (i=0;i<=end;i++){
+      var first = i < end && cols[0].codes[i], second = i < end && cols[1].codes[i];
+      if (i === end || first){
+        if (top >= 0 && (!kids || !equal(sum, top))) return null;
+        if (i < end){ if (second || readsAsFigure(label(0, i))) return null; is[i] = 1; found++; top = i; such = such || label(0, i); sum = none(); kids = 0; }
+      } else { if (!second) return null; add(sum, i); kids++; }
+    }
+    if (found < 2 || end-found < 3) return null;
+    for (i=1;i<end;i++) if (!cols[0].codes[i]) cols[0].codes[i] = cols[0].codes[i-1];
+    return { is:is, n:found, such:such };
   }
   // Both of these only find something to offer. A blank can just as well mean that nobody knows, so the person decides.
   // Lines with a name in the first column and nothing else, when the table starts with one and its other rows are well filled
-  function headingLines(cols, n){
-    if (cols.length < 4 || n < 5) return null;
+  function headingLines(cols, n, sure){ // sure: the person has said that they are headings
+    if (cols.length < (sure ? 3 : 4) || n < (sure ? 2 : 5)) return null;
     var is = new Uint8Array(n), found = 0, thin = 0, such = "";
     for (var i=0;i<n;i++){
       var full = 0; for (var q=0;q<cols.length && full<3;q++) if (cols[q].codes[i]) full++;
       if (full === 1 && cols[0].codes[i]){ is[i] = 1; found++; } else { if (full < 3) thin++; if (!such && i) such = cols[0].dict[cols[0].codes[i-1]]; }
       if (!i && !found) return null;
     }
-    return found >= 2 && !is[n-1] && thin <= 0.1*(n-found) ? { is:is, n:found, such:such } : null;
+    return found && (sure || (found >= 2 && !is[n-1] && thin <= 0.1*(n-found))) ? { is:is, n:found, such:such } : null;
   }
   // First columns that are blank on many rows although their names never come back: a name printed once per group
   function printedOnce(cols, n){
@@ -1434,9 +1507,9 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     if (!adds.length || n < 2) return null;
     var kind = null; function mark(i, k){ kind = kind || new Uint8Array(n); if (k > kind[i]) kind[i] = k; }
     label.forEach(function(col){ var f = col.dict.map(lineKind); if (f.some(Boolean)) for (var i=0;i<n;i++) if (f[col.codes[i]]) mark(i, f[col.codes[i]]); });
-    if (label.length){ // 4: no text at all. Where a third of the rows have none, a missing one means nothing
+    if (label.length){ // 4: no text at all. Where half of the rows have none, a missing one means nothing
       var bare = []; for (i=0;i<n;i++) if (!label[0].codes[i] && label.every(function(col){ return !col.codes[i]; })) bare.push(i);
-      if (bare.length <= n/3) bare.forEach(function(i){ mark(i, 4); });
+      if (bare.length <= n/2) bare.forEach(function(i){ mark(i, 4); });
     } else if (n > (adds.length > 1 ? 3 : 5)) mark(n-1, 4); // a table of nothing but numbers can still end in its own sum
     if (!kind) return null;
 
@@ -1448,8 +1521,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
 
     // one pass from top to bottom. trust[k] accepts matches of kind k that could be luck, because nearly all such lines match
     // doubt[k] is the opposite: most such lines don't match, so the word is just a name here and one match is chance
-    function walk(trust, doubt){
-      var sum = adds.map(function(){ return 0; }), shut = sum.slice(), marks = [{ at:sum.slice(), row:0 }], rows = 0, kept = -1, out = { drop:new Uint8Array(n), found:0, unsure:0, hit:[0,0,0,0,0,0,0], tried:[0,0,0,0,0,0,0] };
+    function walk(trust, doubt, pairs){
+      var sum = adds.map(function(){ return 0; }), shut = sum.slice(), marks = [{ at:sum.slice(), row:0 }], rows = 0, kept = -1, out = { drop:new Uint8Array(n), found:0, unsure:0, pairs:0, hit:[0,0,0,0,0,0,0], tried:[0,0,0,0,0,0,0] };
       function check(i, target, count, loose){ // -1 no match, 1 match that could be luck, 2 certain
         var ok = 0, bad = 0, big = false;
         adds.forEach(function(x, a){
@@ -1459,6 +1532,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
         });
         return !ok || bad > (ok > 1 && loose ? ok-1 : 0) ? -1 : (ok > 1 || big ? 2 : 1);
       }
+      function sameGroup(i){ return kept >= 0 && label.every(function(col){ var s = col.dict[col.codes[i]]; return !s || lineKind(s) || col.codes[i] === col.codes[kept]; }); }
       function verdict(i, k){
         var other = others[i], best = -1, m, blank = !adds.some(function(x){ return x.val[x.col.codes[i]]; });
         if (blank) return k === 2 && !other;
@@ -1468,17 +1542,24 @@ footer{border-top:1px solid var(--line); margin-top:60px}
         }
         if (k === 5) return rows > 0 && check(i, function(a){ return sum[a]; }, rows, true) > 0;
         if (k === 6) return !other && rows > 1 && check(i, function(a){ return sum[a]/rows; }, rows, true) > 0;
+        var alone = false; // the only text of the line, in a table with one text column: "Total Expenses", but also Total Energies
         if (k === 1){ // "Khanna Total" has to follow rows that say Khanna, or leave the other text columns empty
           var follows = label.some(function(col){ var s = col.dict[col.codes[i]]; if (lineKind(s) !== 1 || kept < 0) return false; s = " "+s.toLowerCase()+" "; return label.some(function(c2){ var t = c2.dict[c2.codes[kept]]; return t && s.indexOf(" "+t.toLowerCase()+" ") >= 0; }); });
-          if (!follows && (other || label.length < 2)) return false;
+          if (!follows && other) return false;
+          alone = !follows && label.length < 2;
         }
         if (other > 2) return false;
         for (m=marks.length-1;m>=Math.max(0, marks.length-300);m--){
-          var span = rows-marks[m].row; if (span < (k === 4 || other ? 2 : 1) || (k === 4 && m && m < marks.length-1)) continue;
+          var span = rows-marks[m].row; if (span < (alone ? 2 : 1) || (k === 4 && m && m < marks.length-1)) continue;
+          if (span < 2 && (k === 4 || other)){ // the total of a single line looks like a copy of it: only if it names the same group, or longer groups have such totals too
+            if (k === 4 ? pairs && check(i, function(a){ return sum[a]-marks[m].at[a]; }, 1, false) > 0 : k === 2 && sameGroup(i) && check(i, function(a){ return sum[a]-marks[m].at[a]; }, 1, false) > 0) return true;
+            continue;
+          }
           best = Math.max(best, check(i, function(a){ return sum[a]-marks[m].at[a]; }, span, k !== 4 && !other && span > 1)); if (best === 2) break;
         }
         if (best < 2 && shut.some(Boolean)) best = Math.max(best, check(i, function(a){ return sum[a]+shut[a]; }, rows, true)); // the last line of a ledger
-        out.tried[k]++; if (best > 0) out.hit[k]++;
+        if (alone) return best === 2;
+        out.tried[k]++; if (best > 0) out.hit[k]++; if (k === 4 && best === 2) out.pairs++;
         if (doubt[k] && !(i > lastRow && !other) && !label.some(function(col){ return GRAND.test(col.dict[col.codes[i]]); })) return false;
         if (best === 2 || (best === 1 && (trust[k] || (!other && (i > lastRow || (k === 2 && label.length > 1)))))) return true;
         if (k === 2 && !other && realName < 2 && (label.length > 1 || label.some(function(col){ return GRAND.test(col.dict[col.codes[i]]); }))) return true; // nothing but the word Total: rows may be hidden
@@ -1489,13 +1570,13 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       for (var i=from;i<n;i++){
         var k = kind[i];
         if (k && verdict(i, k)){ out.drop[i] = 1; out.found++; if (k === 3) adds.forEach(function(x, a){ shut[a] += x.val[x.col.codes[i]]; }); marks.push({ at:sum.slice(), row:rows }); continue; }
-        if (k === 2 || k === 3) out.unsure++;
+        if (k === 2 || k === 3 || (k === 1 && label.length < 2 && i > lastRow)) out.unsure++;
         rows++; kept = i; for (var a=0;a<adds.length;a++) sum[a] += adds[a].val[adds[a].col.codes[i]];
       }
       return out;
     }
-    var T = walk([1,1,1,1,1,1,1], []), first = T;
-    T = walk(first.hit.map(function(h, k){ return first.tried[k] > 1 && h >= 0.8*first.tried[k]; }), first.hit.map(function(h, k){ return first.tried[k] > 2 && h < 0.5*first.tried[k]; })); if (realName && T.unsure > 3) T.unsure = 0; // Total is simply a word this file uses
+    var T = walk([1,1,1,1,1,1,1], [], 1), first = T;
+    T = walk(first.hit.map(function(h, k){ return first.tried[k] > 1 && h >= 0.8*first.tried[k]; }), first.hit.map(function(h, k){ return first.tried[k] > 2 && h < 0.5*first.tried[k]; }), first.pairs); if (realName && T.unsure > 3) T.unsure = 0; // Total is simply a word this file uses
     return T.found || T.unsure ? T : null;
   }
 
@@ -2515,7 +2596,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     state.fields = T.cols.map(function(c){ return c.name; });
     function of(type){ return T.cols.filter(function(c){ return c.type === type && (type !== "numeric" || c.min !== null); }).map(function(c){ return c.name; }); }
     state.nums = of("numeric"); state.dates = of("date"); state.cats = of("categorical");
-    var v = core.tableView(T, null); state.level = Object.create(null); state.nums.forEach(function(n){ if (state.by[n].kind === "level" || (state.by[n].kind === "sum" && !state.by[n].forced && core.isRunning(v, n, state.nums))) state.level[n] = true; });
+    var v = core.tableView(T, null); state.level = Object.create(null); state.nums.forEach(function(n){ if (state.by[n].kind === "level" || (state.by[n].kind === "sum" && !state.by[n].forced && core.isRunning(v, n, state.nums, state.cats))) state.level[n] = true; });
     state.product = state.nums.length > 2 ? core.findProduct(v, state.nums) : null;
     var adds = state.nums.filter(function(n){ return kindOf(n) === "sum"; }), main = (state.product && state.product.total) || adds[0] || state.nums[0] || null;
     // text columns with a handful of values make good groupings; names and free text do not
@@ -2556,12 +2637,13 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     var box = $("readNotes"), T = state.table, items = [], word = { totals:0, skipped:0 };
     T.notes.forEach(function(n){
       if (n.kind === "totals") items.push("Left out "+count(n.n, "total line")+" so sums aren't doubled. <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
-      if (n.kind === "loose") items.push("Left out "+count(n.n, "line")+" around the table, such as \u201c"+esc(n.such.slice(0,40))+"\u201d. <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
+      if (n.kind === "loose") items.push("Left out "+count(n.n, "line")+" around the table, such as \u201c"+esc(n.such.slice(0,40))+"\u201d. <button type='button' class='linkbtn' data-do='loose'>Keep "+(n.n===1?"it":"them")+"</button>");
+      if (n.kind === "above") items.push("Left out "+count(n.n, "group total")+" printed above "+(n.n===1?"its":"their")+" rows, such as \u201c"+esc(n.such.slice(0,30))+"\u201d. The name of the group is in the column "+esc(n.into)+". <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
       if (n.kind === "skipped") items.push("Skipped "+count(n.n, "line")+" above the header row. <button type='button' class='linkbtn' data-do='header'>Start at the top instead</button>");
       if (n.kind === "unsure") items.push(count(n.n, "line")+" labelled as a total or closing balance "+(n.n===1?"doesn't":"don't")+" match the rows above, so "+(n.n===1?"it is":"they are")+" counted as data.");
       if (n.kind === "again") items.push("Left out "+count(n.n, "line")+" that repeat"+(n.n===1?"s":"")+" the header."+(n.copies ? " "+count(n.copies, "row")+" below "+(n.n===1?"it":"them")+" "+(n.copies===1?"is a copy":"are copies")+" of earlier rows, so the same report may be in this file twice." : ""));
       if (n.kind === "headings") items.push(count(n.n, "line")+" with only a name, such as \u201c"+esc(n.such.slice(0,30))+"\u201d, look"+(n.n===1?"s":"")+" like headings but count as rows. <button type='button' class='linkbtn' data-do='headings'>Make them a column</button>");
-      if (n.kind === "headed") items.push("Moved "+count(n.n, "heading line")+" into the column Heading. <button type='button' class='linkbtn' data-do='unheadings'>Put them back</button>");
+      if (n.kind === "headed") items.push("Moved "+count(n.n, "heading line")+" into the column Heading."+(n.alone ? " "+n.alone+" of them, such as \u201c"+esc(n.such.slice(0,30))+"\u201d, "+(n.alone===1?"has":"have")+" no rows directly below and "+(n.alone===1?"is":"are")+" not shown there." : "")+" <button type='button' class='linkbtn' data-do='unheadings'>Put them back</button>");
       if (n.kind === "grouped") items.push("<b>"+n.names.map(esc).join("</b>, <b>")+"</b>: blank on "+count(n.n, "row")+", as if only the first line of each group is filled in. <button type='button' class='linkbtn' data-do='filldown' data-cols='"+esc(JSON.stringify(n.names))+"'>Repeat down</button>");
       if (n.kind === "merged") items.push("Repeated the text of merged cells in "+count(n.n, "row")+" below them.");
       if (n.kind === "hidden") items.push("Includes "+count(n.n, "row")+" hidden in Excel by a filter or by hand.");
@@ -2570,7 +2652,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     });
     if (state.opts.fillDown) items.push("<b>"+state.opts.fillDown.map(esc).join("</b>, <b>")+"</b>: blanks repeat the line above. <button type='button' class='linkbtn' data-do='unfilldown'>Leave them blank</button>");
     if (state.opts.headerRow != null) items.push("Names are taken from the first line. <button type='button' class='linkbtn' data-do='autoheader'>Look for the header again</button>");
-    if (state.opts.keepTotals) items.push("Total lines and lines around the table are counted as data. <button type='button' class='linkbtn' data-do='untotals'>Leave them out</button>");
+    if (state.opts.keepTotals) items.push("Total lines are counted as data. <button type='button' class='linkbtn' data-do='untotals'>Leave them out</button>");
+    if (state.opts.keepLoose) items.push("Lines around the table are counted as data. <button type='button' class='linkbtn' data-do='unloose'>Leave them out</button>");
     T.cols.forEach(function(c){
       if (c.type === "date" && !c.sure && !c.forced && c.dict.some(function(s){ return /^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/.test(s); })) items.push("<b>"+esc(c.name)+"</b> could be day-first or month-first. Reading "+esc(c.sample)+" as "+esc(core.bucketLabel(core.parseDateValue(c.sample, "dmy"), "day"))+". <button type='button' class='linkbtn' data-do='mdy' data-col='"+esc(c.name)+"'>Month first</button>");
       if (c.bad) items.push("<b>"+esc(c.name)+"</b>: "+count(c.bad, "cell")+" couldn't be read as "+(c.type==="date"?"a date":"a number")+" and "+(c.bad===1?"is":"are")+" ignored, such as \u201c"+esc(c.badSample.slice(0,30))+"\u201d.");
@@ -3257,14 +3340,15 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       return function(r){ return iso[c.codes[r]]; };
     });
     var rows = new Array(table.n); for (var r=0;r<table.n;r++) rows[r] = out.map(function(f){ return f(r); });
-    var csv = core.toCsv(rows[0], rows.slice(1), true), longest = 0; // no header line: a name with a line break in it would shift the rows
+    if (table.cols.length === 1) rows = rows.map(function(r){ return r[0] === "" ? [null] : r; }); // an empty line is no row to DuckDB
+    var csv = table.cols.length === 1 ? rows.map(function(r){ return r[0] === null ? '""' : core.toCsv(r, [], true); }).join("\r\n") : core.toCsv(rows[0], rows.slice(1), true), longest = 0; // no header line: a name with a line break in it would shift the rows
     // DuckDB reads lines up to 2 MB. Told to expect longer ones it sets aside 16 times that length and never gives it back,
     // which is enough to crash Safari. So the limit is raised only for a row that needs it, and the buffer is stated too
     if (csv.length > 3e5) rows.forEach(function(r){ var size = 0; r.forEach(function(x){ size += String(x).length; }); if (size > 3e5) longest = Math.max(longest, new Blob([core.toCsv(r, [], true)]).size+2); });
     var room = longest > 1.9e6 ? ", max_line_size="+longest+", buffer_size="+Math.max(32e6, 2*longest) : "";
     await state.duck.db.registerFileText(file, csv);
     var spec = names.map(function(c, i){ return "'"+c.replace(/'/g,"''")+"': '"+types[i]+"'"; }).join(", ");
-    await state.duck.conn.query("CREATE OR REPLACE TABLE "+qid(name)+" AS SELECT * FROM read_csv('"+file+"', header=false, delim=',', quote='\"', escape='\"', nullstr='', auto_detect=false"+room+", columns={"+spec+"})");
+    await state.duck.conn.query("CREATE OR REPLACE TABLE "+qid(name)+" AS SELECT * FROM read_csv('"+file+"', header=false, delim=',', new_line='\\r\\n', quote='\"', escape='\"', nullstr='', auto_detect=false"+room+", columns={"+spec+"})");
     state.duck.tables = state.duck.tables.filter(function(t){ return t.name !== name; });
     state.duck.tables[name === "data" ? "unshift" : "push"]({ name:name, n:table.n, cols:names.map(function(c, i){ return { name:c, type:types[i].toLowerCase() }; }) });
   }
@@ -3296,7 +3380,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       if (!res.table){ sqlSet("Couldn't read any rows from "+esc(fileName)+".", "warn"); return; }
       var name = sqlSanitizeName(fileName, state.duck.tables.map(function(t){ return t.name; }));
       await sqlCreate(name, res.table); sqlRenderSchema();
-      sqlSet("Added table <b>"+esc(name)+"</b> ("+count(res.table.n, "row")+"). Join it with <b>data</b>: there is an example button below.", "ok");
+      var less = res.table.notes.reduce(function(s, x){ return s+(/^(?:totals|loose|again|above)$/.test(x.kind) ? x.n : 0); }, 0);
+      sqlSet("Added table <b>"+esc(name)+"</b> ("+count(res.table.n, "row")+(less ? ", without "+count(less, "total or stray line") : "")+"). Join it with <b>data</b>: there is an example button below.", "ok");
     } catch (e){ sqlSet("Couldn't add that table: "+errText(e), "warn"); }
   }
   async function sqlDropTable(name){
@@ -3461,7 +3546,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     window.addEventListener("dragleave", function(e){ if (holdsFiles(e) && --depth <= 0) drag(false); });
     window.addEventListener("drop", function(e){ if (!holdsFiles(e)) return; e.preventDefault(); drag(false); handleFiles(e.dataTransfer.files); });
     on("readNotes", "click", function(e){ var b = e.target.closest("[data-do]"); if (!b) return; var act = b.getAttribute("data-do");
-      if (act === "mdy" || act === "number" || act === "addup"){ retype(b.getAttribute("data-col"), act === "mdy" ? "mdy" : act === "addup" ? "sum" : "numeric"); renderNotes(); } else if (act === "autoheader") reread({ headerRow:null }); else if (act === "totals") reread({ keepTotals:true }); else if (act === "untotals") reread({ keepTotals:false });
+      if (act === "mdy" || act === "number" || act === "addup"){ retype(b.getAttribute("data-col"), act === "mdy" ? "mdy" : act === "addup" ? "sum" : "numeric"); renderNotes(); } else if (act === "autoheader") reread({ headerRow:null }); else if (act === "totals") reread({ keepTotals:true }); else if (act === "untotals") reread({ keepTotals:false }); else if (act === "loose" || act === "unloose") reread({ keepLoose:act === "loose" });
       else if (act === "headings" || act === "unheadings") reread({ headings:act === "headings" }); else if (act === "filldown") reread({ fillDown:JSON.parse(b.getAttribute("data-cols")) }); else if (act === "unfilldown") reread({ fillDown:null }); else reread({ headerRow:0, headings:false, fillDown:null }); });
     on("metabar", "change", function(e){ if (e.target.id === "sheetSel") reread({ sheet:e.target.value, headerRow:null, types:{}, headings:false, fillDown:null }); });
     on("typesTable", "change", function(e){ var name = e.target.getAttribute("data-col"); if (name !== null){ retype(name, e.target.value); renderNotes(); } });

@@ -221,6 +221,14 @@ server.listen(0, async () => {
   await p.setInputFiles('#sqlAddTable', { name: 'long.csv', mimeType: 'text/csv', buffer: Buffer.from(LONG) }); await p.waitForFunction(() => /Added|Couldn/.test(document.getElementById('sqlStatus').textContent), null, { timeout: 60000 }).catch(() => {});
   await got('very long cells reach SQL whole', 'SELECT K, length(Note)::INT AS n FROM long ORDER BY K', [['a', '5,000,000'], ['b', '900,000'], ['c', '5']]);
 
+  curr = 'sql-breaks'; const addFile = async (name, text) => { await p.setInputFiles('#sqlAddTable', { name, mimeType: 'text/csv', buffer: Buffer.from(text) }); await p.waitForFunction(n => new RegExp('Added table ' + n + '|Couldn').test(document.getElementById('sqlStatus').textContent), name.replace('.csv', ''), { timeout: 60000 }).catch(() => {}); };
+  await addFile('address.csv', 'Name,Address,Amt\nGarg,"12 MG Road\nLudhiana",100\nGill,"5 Mall Road\r\nMoga",250\n');
+  await got('a line break inside the first row does not stop SQL', 'SELECT count(*)::INT, sum(Amt)::INT FROM address', [['2', '350']]);
+  await addFile('single.csv', 'Rate\n5\nNR\n' + '7\n'.repeat(20));
+  await got('a one-column table keeps its unreadable row', 'SELECT count(*)::INT, sum(Rate)::INT FROM single', [['22', '145']]);
+  await addFile('withtotal.csv', 'Item,Bags\nMaize,1000\nWheat,503\nTotal,1503\n');
+  ck('and says when total lines were left out of a table', /without 1 total or stray line/.test(await p.$eval('#sqlStatus', e => e.textContent)), await p.$eval('#sqlStatus', e => e.textContent));
+
   curr = 'final'; const banner = await p.$('#gl-errbar'); ck('no error banner anywhere', !banner);
   await b.close(); server.close();
   console.log('\ndownloads: ' + JSON.stringify(dls));
