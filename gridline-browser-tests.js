@@ -17,7 +17,7 @@
  * ── ONE-TIME SETUP (the libs are large WASM binaries, deliberately not bundled into the repo) ──
  *
  *   # 1) test deps + a browser
- *   npm i jsdom chart.js @duckdb/duckdb-wasm apache-arrow playwright esbuild
+ *   npm i jsdom chart.js @duckdb/duckdb-wasm@1.32.0 apache-arrow playwright esbuild   (the DuckDB version the app uses)
  *   npx playwright install chromium
  *
  *   # 2) build a self-contained DuckDB ESM bundle (mirrors the CDN "+esm" build) and stage fixtures
