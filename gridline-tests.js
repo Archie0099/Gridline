@@ -904,7 +904,7 @@ console.log('\n== readText: title lines, voucher numbers and totals that do not 
 /* ───────────────────── filters, sorting, export ───────────────────── */
 console.log('\n== filters, search, sort, CSV out ==');
 (function () {
-  const t = G.readText('M,V,D\nKhanna,5,01/01/2024\nSamrala,,02/01/2024\nKhanna,9,03/01/2024\nDoraha,7,04/01/2024\n'), M = col(t, 'M'), all = Array.from(M.dict, (s, i) => i ? 1 : 0);
+  const t = G.readText('M,V,D\nKhanna,5,01/01/2024\nSamrala,,02/01/2024\nKhanna,9,03/01/2024\nDoraha,7,04/01/2024\n'), M = col(t, 'M');
   const only = Uint8Array.from(M.dict, s => s === 'Khanna' ? 1 : 0), rowsOf = f => Array.from(G.filterRows(t, f));
   eq('filters on several columns apply together', rowsOf([{ col: 'M', allow: only }, { col: 'V', min: 6, max: 10 }]), [2]);
   eq('date range', rowsOf([{ col: 'D', from: new Date(2024, 0, 2).getTime(), to: new Date(2024, 0, 3).getTime() }]), [1, 2]);

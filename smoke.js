@@ -192,7 +192,7 @@ async function regressions() {
   p.set('#fCatCol', 'Commodity');
   ok('looking at another column keeps the first filter', one < 200 && p.rows() === one, one + ' -> ' + p.rows());
 
-  p = await page(csv); const main = () => StubChart.all.filter(c => c.type === 'line' || c.type === 'bar').pop();
+  p = await page(csv);
   p.set('#focusMetricSel', 'Rate_per_Qtl');
   ok('a rate is averaged in the key figures, not added up', !/total/i.test(p.text('#statgrid')) && /average/i.test(p.text('#statgrid')), p.text('#statgrid'));
 

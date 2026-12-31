@@ -158,11 +158,13 @@ Add a test that fails without the fix for every bug.
 - `totalRows()` leaves out lines that only repeat others: totals, subtotals, averages, lines carried
   forward, closing balances, and sum lines with no label. A label proves little, since Total Energies is a
   company, so the figures have to add up to the precision they are written in. `check()` tells a certain
-  match (several columns, or a figure with four or more digits) from one that could be luck, and luck is
-  only accepted when nearly all such lines in the file match. A closing balance has to make both sides of
-  the ledger equal, or be the only one and come last. The one exception to the arithmetic is a line that
-  holds nothing but the word Total: it goes even if it does not add up, since rows may be hidden, unless
-  Total is also an ordinary name in the file. Labelled lines that are kept are mentioned in the notes. If
+  match (several columns, or a figure with four telling digits: 12,000 in a file of round thousands has two)
+  from one that could be luck, and luck is only accepted when nearly all such lines in the file match. A
+  closing balance has to make both sides of the ledger equal, or be the only one and come last. The one
+  exception to the arithmetic is a line that holds nothing but the word Total: it goes even if it does not
+  add up, since rows may be hidden, unless Total is also an ordinary name in the file. If its figures are
+  not what the rows come to, the notes say so (`off`). A line that only says Total, or a closing balance, is
+  mentioned when it is kept (`unsure`); a subtotal such as "Khanna Total" that does not add up is not. If
   you change this, fuzz it both ways: tables without totals must not lose rows.
 - Balances are left out of the arithmetic, since a total line shows the last one, not their sum. The exceptions
   are the two sides of a trial balance (`sided()`), and a list of parties with nothing but a balance.
@@ -176,13 +178,14 @@ Add a test that fails without the fix for every bug.
 - A header repeated further down is left out when a column below it holds figures or dates, and the page says
   how many of the rows after it are copies. Without such a column it may be a first row like any other.
 - `totalsAbove()` handles Excel pivots and Tally trial balances, where the total of a group comes before its
-  rows. One in a single column is read level by level and has to add up to its own grand total. That
-  is acted on when it is headed Row Labels, when debit and credit agree in the grand total, or when every line
-  at the top opens a group and the figures are too precise to match by luck. Otherwise nothing is changed and
-  the page asks (`maybe` in the notes, `groupTotals` in the options), because a plain list with a deduction
-  (Salary 5,000, Less Advance 5,000) can match its total by accident. Prefer asking over a cleverer guess.
+  rows. The rows get the group's name. One in a single column is read level by level and has to add up to
+  its own grand total. That is acted on when it is headed Row Labels, when debit and credit agree in the
+  grand total, or when every line at the top opens a group and the figures are too precise to match by luck.
+  Otherwise nothing is changed and the page asks (`maybe` in the notes, `groupTotals` in the options),
+  because a plain list with a deduction (Salary 5,000, Less Advance 5,000) can match its total by accident.
+  Prefer asking over a cleverer guess.
 - `joinNames()` puts column names together that are printed on two lines, whichever of them was found to be
-  the header. A lower line that only holds units is dropped. The rows get the group's name.
+  the header. A lower line that only holds units is dropped.
 - `headingLines()` and `printedOnce()` find names on a line of their own, and names printed only on the
   first line of a group. They change nothing by themselves. The page offers it, because a blank can also
   mean that nobody knows. The choices are `headings` and `fillDown` in the reading options.

@@ -33,7 +33,7 @@ The forecast is an average of three simple methods with any repeating season tak
 
 - Files are held in memory. A CSV of a million rows (54 MB) opens in three to four seconds on an ordinary laptop; much beyond that is DuckDB territory.
 - Old .xls workbooks, password-protected files, and OpenDocument files are not read. Save them as .xlsx or CSV.
-- Total lines are recognised by their arithmetic. One that does not add up to the rows above it is counted as data.
+- Total lines are recognised by their arithmetic. A grand total that does not match its rows is left out and pointed out; other totals that do not add up are counted as data. When lines may be the totals of groups but the figures do not settle it, the page asks.
 - SQL runs on the whole file, not on the filtered view.
 - Column roles are guessed from names and values. A wrong guess has to be corrected in the Columns table.
 

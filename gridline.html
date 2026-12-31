@@ -1595,7 +1595,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
   // Lines that only repeat other lines: totals, subtotals, balances carried down. A label proves little (Total Energies is a
   // company), so the figures have to add up, to the precision they are written in, or the line has to hold nothing else
   function totalRows(cols, n){
-    var label = [], adds = [], level = [], sides = [], i, a;
+    var label = [], adds = [], level = [], sides = [], i;
     cols.forEach(function(col){
       var step = Math.max(1, Math.floor(col.dict.length/1500)), there = used(col), some = col.dict.filter(function(_, c){ return c && c % step === 0 && there[c]; }), style = detectNumberStyle(some, col.name), seen = 0, num = 0, dp = 0;
       some.forEach(function(s){ if (MISSING.test(s)) return; seen++; if (toNumber(s, style) !== null){ num++; dp = Math.max(dp, decimals(s, style)); } });
@@ -2750,7 +2750,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
 
   // say plainly what was done to the file on the way in, with a way back
   function renderNotes(){
-    var box = $("readNotes"), T = state.table, items = [], word = { totals:0, skipped:0 };
+    var box = $("readNotes"), T = state.table, items = [];
     T.notes.forEach(function(n){
       if (n.kind === "totals") items.push("Left out "+count(n.n, "total line")+" so sums aren't doubled. <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
       if (n.kind === "loose") items.push("Left out "+count(n.n, "line")+" around the table, such as \u201c"+esc(n.such.slice(0,40))+"\u201d. <button type='button' class='linkbtn' data-do='loose'>Keep "+(n.n===1?"it":"them")+"</button>");
