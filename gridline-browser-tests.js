@@ -61,11 +61,15 @@ const ADV = {
   xss:         "Name,<img src=x onerror=\"window.__XSS__=1\">,Amt\n\"<script>window.__XSS__=2<\\/script>\",bad,500\n"
 };
 
+// put in front of the engine's worker, so the tests can see how much memory the engine holds
+const SEE_MEMORY = ';{ const Was = WebAssembly.Memory; WebAssembly.Memory = class extends Was { constructor(x) { super(x); self.__heap = this; } }; }\n';
+
 const server = http.createServer((q, s) => {
   let p = q.url === '/' ? '/gridline.html' : q.url.split('?')[0];
   fs.readFile(path.join(GLDIR, p), (e, b) => {
     if (e) { s.writeHead(404); s.end(); return; }
     s.writeHead(200, { 'Content-Type': MIME[path.extname(p)] || 'application/octet-stream' });
+    if (/worker\.js$/.test(p)) s.write(SEE_MEMORY);
     s.end(b);
   });
 });
@@ -126,6 +130,8 @@ server.listen(0, async () => {
   ck('SQL engine loads + default query', (await p.$$eval('#sqlResult table tbody tr', e => e.length)) > 0);
   curr = 'sql-join'; await p.setInputFiles('#sqlAddTable', REF); await p.waitForFunction(() => document.querySelectorAll('#sqlSchema .sql-tablegrp').length === 2, null, { timeout: 60000 }).catch(() => {});
   ck('2nd table registered', (await p.$$eval('#sqlSchema .sql-tablegrp', e => e.length)) === 2);
+  const heap = async () => { for (const w of p.workers()) { const m = await w.evaluate(() => self.__heap ? Math.round(self.__heap.buffer.byteLength / 1048576) : 0).catch(() => 0); if (m) return m; } return -1; };
+  const mb = await heap(); ck('SQL on a small file takes little memory', mb > 0 && mb < 300, mb + ' MB');
   await p.fill('#sqlEditor', 'SELECT mandi_ref.State, sum(data.Bags) AS bags FROM data JOIN mandi_ref USING (Mandi) GROUP BY 1 ORDER BY bags DESC;');
   await p.click('#sqlRun'); await p.waitForFunction(() => !document.getElementById('sqlRun').disabled, null, { timeout: 60000 });
   ck('cross-table JOIN runs', !(await p.$eval('#sqlError', e => e.style.display === 'block')) && (await p.$$eval('#sqlResult table tbody tr', e => e.length)) > 0 && /Punjab|Bihar/.test(await p.$eval('#sqlResult', e => e.textContent)));
@@ -210,6 +216,10 @@ server.listen(0, async () => {
   await p.evaluate(() => { const reg = new MutationObserver(() => { if (/Loading/.test(document.getElementById('sqlStatus').textContent)) { reg.disconnect(); setTimeout(() => { document.getElementById('pasteArea').value = 'b\n10\n20\n'; document.getElementById('pasteRead').click(); }, 100); } }); reg.observe(document.getElementById('sqlStatus'), { childList: true, subtree: true }); document.getElementById('sqlEnable').click(); });
   await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 }); await p.waitForTimeout(300);
   await got('a file opened while SQL starts is the one SQL answers from', 'SELECT sum(b)::INT FROM data', [['30']]);
+
+  curr = 'sql-long'; const LONG = 'K,Note\na,' + 'x'.repeat(5e6) + '\nb,' + '\u0915'.repeat(9e5) + '\nc,short\n'; // 5 MB in one cell, and 2.7 MB that is only 900,000 letters
+  await p.setInputFiles('#sqlAddTable', { name: 'long.csv', mimeType: 'text/csv', buffer: Buffer.from(LONG) }); await p.waitForFunction(() => /Added|Couldn/.test(document.getElementById('sqlStatus').textContent), null, { timeout: 60000 }).catch(() => {});
+  await got('very long cells reach SQL whole', 'SELECT K, length(Note)::INT AS n FROM long ORDER BY K', [['a', '5,000,000'], ['b', '900,000'], ['c', '5']]);
 
   curr = 'final'; const banner = await p.$('#gl-errbar'); ck('no error banner anywhere', !banner);
   await b.close(); server.close();

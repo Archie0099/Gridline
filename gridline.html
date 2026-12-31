@@ -3155,9 +3155,14 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       return function(r){ return iso[c.codes[r]]; };
     });
     var rows = new Array(table.n); for (var r=0;r<table.n;r++) rows[r] = out.map(function(f){ return f(r); });
-    await state.duck.db.registerFileText(file, core.toCsv(rows[0], rows.slice(1), true)); // no header line: a name with a line break in it would shift the rows
+    var csv = core.toCsv(rows[0], rows.slice(1), true), longest = 0; // no header line: a name with a line break in it would shift the rows
+    // DuckDB reads lines up to 2 MB. Told to expect longer ones it sets aside 16 times that length and never gives it back,
+    // which is enough to crash Safari. So the limit is raised only for a row that needs it, and the buffer is stated too
+    if (csv.length > 3e5) rows.forEach(function(r){ var size = 0; r.forEach(function(x){ size += String(x).length; }); if (size > 3e5) longest = Math.max(longest, new Blob([core.toCsv(r, [], true)]).size+2); });
+    var room = longest > 1.9e6 ? ", max_line_size="+longest+", buffer_size="+Math.max(32e6, 2*longest) : "";
+    await state.duck.db.registerFileText(file, csv);
     var spec = names.map(function(c, i){ return "'"+c.replace(/'/g,"''")+"': '"+types[i]+"'"; }).join(", ");
-    await state.duck.conn.query("CREATE OR REPLACE TABLE "+qid(name)+" AS SELECT * FROM read_csv('"+file+"', header=false, delim=',', quote='\"', escape='\"', nullstr='', auto_detect=false, max_line_size=60000000, columns={"+spec+"})");
+    await state.duck.conn.query("CREATE OR REPLACE TABLE "+qid(name)+" AS SELECT * FROM read_csv('"+file+"', header=false, delim=',', quote='\"', escape='\"', nullstr='', auto_detect=false"+room+", columns={"+spec+"})");
     state.duck.tables = state.duck.tables.filter(function(t){ return t.name !== name; });
     state.duck.tables[name === "data" ? "unshift" : "push"]({ name:name, n:table.n, cols:names.map(function(c, i){ return { name:c, type:types[i].toLowerCase() }; }) });
   }
