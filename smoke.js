@@ -275,6 +275,16 @@ async function regressions() {
   p = await page(); const Reader = p.w.FileReader; p.w.FileReader = class extends Reader { readAsArrayBuffer(f) { setTimeout(() => super.readAsArrayBuffer(f), f.name === 'slow.csv' ? 200 : 0); } };
   p.file('slow.csv', 'a,b\n1,2\n'); await p.file('quick.csv', 'a,b\n1,2\n3,4\n'); await wait(500); ok('the file chosen last stays, however slowly an earlier one arrives', /quick/.test(p.text('#metabar')), p.text('#metabar'));
 
+  p = await page('Market,Arrival Date,Arrivals\nAbohar,02/05/2016,15\n,03/05/2016,20\n,04/05/2016,5\nKhanna,02/05/2016,7\n,04/05/2016,8\n'); p.click('#readNotes [data-do="filldown"]'); await wait(150);
+  same('a market printed once per group can be repeated down', [p.all('#dataTable tbody tr').map(r => r.children[0].textContent.trim()), /blanks repeat the line above/.test(p.text('#readNotes'))], [['Abohar', 'Abohar', 'Abohar', 'Khanna', 'Khanna'], true]);
+  p.click('#readNotes [data-do="unfilldown"]'); await wait(150); ok('and left blank again', /blank on 3 rows/.test(p.text('#readNotes')), p.text('#readNotes'));
+  p = await page('Market,Arrivals,Unit,Price\nMaize,,,\nKhanna,44,Tonnes,2350\nSamrala,10,Tonnes,2300\nPaddy,,,\nKhanna,15,Tonnes,2400\n'); same('heading lines count as rows until told otherwise', p.rows(), 5);
+  p.click('#readNotes [data-do="headings"]'); await wait(150); same('then they are a column', [p.rows(), p.all('#dataTable tbody tr').map(r => r.children[0].textContent.trim())], [3, ['Maize', 'Maize', 'Paddy']]);
+  p.click('#readNotes [data-do="unheadings"]'); await wait(150); same('and rows again', p.rows(), 5);
+  p = await page('Date,Item,Amt\n01/04/2026,A,1\n02/04/2026,B,2\n03/04/2026,C,3\n<b>End</b> of report,,\n'); same('a line under the table is left out, and named as text', [p.rows(), /such as \u201c<b>End<\/b> of report/.test(p.text('#readNotes'))], [3, true]);
+  p.click('#readNotes [data-do="totals"]'); await wait(150); same('and can be kept', p.rows(), 4);
+  p = await page('Date,Mandi,Bags\n01/04/2024,Khanna,5\n02/04/2024,Doraha,6\nDate,Mandi,Bags\n01/04/2024,Khanna,5\n02/04/2024,Doraha,6\n'); ok('a report pasted twice is pointed out', p.rows() === 4 && /2 rows below it are copies of earlier rows/.test(p.text('#readNotes')), p.text('#readNotes'));
+
   p = await page('Date,Mandi,Bags\n'); same('header only: a message, no dashboard', [p.hidden('#dash'), p.hidden('#loadError')], [true, false]);
   p = await page('Cat,Num\nA,\nB,\nC,\n'); same('an empty column does no harm', p.errs, []);
   p = await page('<img src=x onerror=alert(1)>,"a""b",V\n<b>1</b>,<script>x</script>,5\n<b>2</b>,y,6\n<b>1</b>,y,7\n'); p.set('#pvCol', 'a"b'); p.click('#catFilterBody .only');

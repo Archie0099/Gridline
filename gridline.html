@@ -1276,7 +1276,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
   // rows in -> columnar table out. Every column keeps its distinct texts (dict) and one code per row; code 0 is blank.
   function tableFromRows(next, opts){
     opts = opts || {};
-    var head = [], r, i, notes = [];
+    var head = [], r, i, notes = [], read = next;
+    next = function(){ var row; while ((row = read()) && isRule(row)); return row; };
     while (head.length < 60 && (r = next())) head.push(r);
     if (!head.length) return null;
     var H = opts.headerRow != null ? { row:Math.min(opts.headerRow, head.length-1), named:true } : findHeader(head);
@@ -1284,8 +1285,11 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     function addCol(j){ at[j] = 1; cols.push({ at:j, map:new Map([["",0]]), dict:[""], codes:new Int32Array(cap) }); }
     if (H.named) head[H.row].forEach(function(x, j){ x = x == null ? "" : String(x).replace(/\s+/g, " ").trim(); if (x){ names[j] = x; addCol(j); } });
     var skipped = 0; for (i=0;i<H.row;i++) if (filledCells(head[i])) skipped++;
+    var titled = Object.keys(names), again = 0, from = 0; // the header once more: two exports put in one file
+    function isHeader(row){ return titled.length > 1 && titled.every(function(j){ return row[j] != null && String(row[j]).replace(/\s+/g, " ").trim() === names[j]; }); }
     function push(row){
       var any = false;
+      if (isHeader(row)){ if (!again++) from = n; return; }
       for (var j=0;j<row.length;j++) if (at[j] === undefined && !isBlank(row[j])) addCol(j);
       if (n >= cap){ cap *= 2; cols.forEach(function(col){ var a = new Int32Array(cap); a.set(col.codes); col.codes = a; }); }
       for (var q=0;q<cols.length;q++){
@@ -1303,12 +1307,24 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     while ((r = next())) push(r);
     if (!n) return null;
 
+    if (again){
+      var met = new Set(), copies = 0;
+      for (r=0;r<n;r++){ var key = cols.map(function(col){ return col.codes[r]; }).join(); if (r >= from && met.has(key)) copies++; met.add(key); }
+      notes.push({ kind:"again", n:again, copies:copies });
+    }
+
     // name every column and make the names unique
     var used = Object.create(null), list = [];
     cols.sort(function(a, b){ return a.at-b.at; }).forEach(function(col){
       var idx = col.at, name = names[idx] || "Column "+(idx+1), base = name, q = 2; while (used[name]) name = base+" ("+(q++)+")";
       used[name] = 1; col.name = name; col.map = null; list.push(col);
     });
+
+    var O = opts.keepTotals ? null : looseLines(list, n);
+    if (O){
+      list.forEach(function(col){ col.codes = col.codes.slice(O.from, O.to); });
+      notes.push({ kind:"loose", n:n-(O.to-O.from), such:O.such }); n = O.to-O.from;
+    }
 
     // a "Grand Total" line inside the data would double every sum
     var T = opts.keepTotals ? null : totalRows(list, n), left = 0;
@@ -1320,8 +1336,79 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     if (skipped) notes.push({ kind:"skipped", n:skipped });
     if (!H.named) notes.push({ kind:"noheader" });
 
-    var types = opts.types || {};
-    return { n:n, cols:list.map(function(col){ return buildColumn(col.name, col.dict, col.codes.slice(0, n), Object.prototype.hasOwnProperty.call(types, col.name) ? types[col.name] : null); }), notes:notes, headerRow:H.row };
+    // reports often put a name on a line of its own above its rows, or print it on the first of them only
+    var L = headingLines(list, n);
+    if (L && opts.headings){
+      var heads = { name:"Heading", map:new Map(), dict:[""], codes:new Int32Array(n) }, now = 0, keep = 0, again = 2; while (used[heads.name]) heads.name = "Heading ("+(again++)+")";
+      for (i=0;i<n;i++){
+        if (L.is[i]){ var h = list[0].dict[list[0].codes[i]]; now = heads.map.get(h); if (!now){ now = heads.dict.push(h)-1; heads.map.set(h, now); } continue; }
+        list.forEach(function(col){ col.codes[keep] = col.codes[i]; }); heads.codes[keep++] = now;
+      }
+      n = keep; list.unshift(heads); notes.push({ kind:"headed", n:L.n });
+    } else if (L) notes.push({ kind:"headings", n:L.n, such:L.such });
+    if (opts.fillDown) list.forEach(function(col){
+      if (opts.fillDown.indexOf(col.name) < 0) return;
+      for (var a=1, put=0;a<n;a++) if (!col.codes[a] && col.codes[a-1]){ col.codes[a] = col.codes[a-1]; put++; }
+      notes.push({ kind:"filled", n:put, names:[col.name] });
+    });
+
+    var types = opts.types || {}, built = list.map(function(col){ return buildColumn(col.name, col.dict, col.codes.slice(0, n), Object.prototype.hasOwnProperty.call(types, col.name) ? types[col.name] : null); });
+    var once = opts.fillDown ? [] : printedOnce(built, n); if (once.length) notes.push({ kind:"grouped", n:built[0].counts[0], names:once });
+    return { n:n, cols:built, notes:notes, headerRow:H.row };
+  }
+  // a line drawn with stars or dashes, as banks put around the column names
+  function isRule(row){
+    var any = false;
+    for (var j=0;j<row.length;j++){ if (isBlank(row[j])) continue; if (!/^\s*([*=_~#-])\1{5,}\s*$/.test(row[j])) return false; any = true; }
+    return any;
+  }
+  // Lines that belong to the page and not to the table: a second line of column names, and what is printed under a statement.
+  // At the end that means the first column holds dates or numbers, this line has neither there, and it is one sentence alone
+  // or a small summary: a line of names with a line of figures filling the same cells below it
+  function looseLines(cols, n){
+    if (cols.length < 3 || n < 3) return null;
+    function text(c, i){ return cols[c].dict[cols[c].codes[i]]; }
+    function reads(s){ return toNumber(s) !== null || ["dmy","mdy"].some(function(o){ return parseDateValue(s, o) !== null; }); }
+    function filled(i){ var a = []; for (var c=0;c<cols.length;c++) if (cols[c].codes[i]) a.push(c); return a; }
+    function mostly(c, from, to, test){ var all = 0, ok = 0, step = Math.max(1, Math.floor((to-from)/500)); for (var i=from;i<to;i+=step){ var s = text(c, i); if (s && !MISSING.test(s)){ all++; if (test(s)) ok++; } } return all > 0 && ok >= 0.9*all; }
+    function words(i){ return filled(i).every(function(c){ var s = text(c, i); return !MISSING.test(s) && !reads(s); }); }
+    var from = 0, to = n, i;
+    while (from < 2 && from < n-2 && words(from) && filled(from).every(function(c){ var s = text(c, from); return mostly(c, from+1, Math.min(n, from+2000), reads) && cols[c].codes.indexOf(cols[c].codes[from], from+1) < 0 && s; })) from++;
+    var isDate = function(s){ return parseDateValue(s, "dmy") !== null || parseDateValue(s, "mdy") !== null; }, isNum = function(s){ return toNumber(s) !== null; }, last = text(0, n-1);
+    if (last && !isDate(last)) [isDate, isNum].some(function(fits){
+      for (i=n; i>from+1 && n-i<40 && text(0, i-1) && !fits(text(0, i-1)); i--);
+      if (i === n || n-i >= 40 || !fits(text(0, i-1)) || !mostly(0, from, i, fits)) return false;
+      for (;to>i;){
+        var f = filled(to-1);
+        if (f.length === 1 && words(to-1)) to--;
+        else if (f.length > 2 && to-1 > i && words(to-2) && String(filled(to-2)) === String(f)) to -= 2;
+        else break;
+      }
+      return true;
+    });
+    return from || to < n ? { from:from, to:to, such:from ? text(filled(0)[0], 0) : text(0, to) } : null;
+  }
+  // Both of these only find something to offer. A blank can just as well mean that nobody knows, so the person decides.
+  // Lines with a name in the first column and nothing else, when the table starts with one and its other rows are well filled
+  function headingLines(cols, n){
+    if (cols.length < 4 || n < 5) return null;
+    var is = new Uint8Array(n), found = 0, thin = 0, such = "";
+    for (var i=0;i<n;i++){
+      var full = 0; for (var q=0;q<cols.length && full<3;q++) if (cols[q].codes[i]) full++;
+      if (full === 1 && cols[0].codes[i]){ is[i] = 1; found++; } else { if (full < 3) thin++; if (!such && i) such = cols[0].dict[cols[0].codes[i-1]]; }
+      if (!i && !found) return null;
+    }
+    return found >= 2 && !is[n-1] && thin <= 0.1*(n-found) ? { is:is, n:found, such:such } : null;
+  }
+  // First columns that are blank on many rows although their names never come back: a name printed once per group
+  function printedOnce(cols, n){
+    var names = [], unique = false;
+    for (var q=0;q<cols.length-1 && n>=5;q++){
+      var c = cols[q]; if (c.type === "numeric" || !c.codes[0] || c.counts[0] < 0.3*n) break;
+      if (c.distinct > 1 && c.distinct >= 0.9*c.filled) unique = true;
+      names.push(c.name);
+    }
+    return unique ? names : [];
   }
 
   var TOTAL_WORD = /(?:^|[\s.\-_(:])(?:(?:grand|sub|net|g)[\s.\-]*)?totals?(?:$|[\s.\-_):])|^(?:sum|jumla|kul|\u0915\u0941\u0932|\u092F\u094B\u0917|\u0A15\u0A41\u0A71\u0A32|\u0A1C\u0A4B\u0A5C)(?:$|[\s:])/i; // also the usual Hindi and Punjabi words
@@ -1444,9 +1531,18 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     return col;
   }
 
+  // Is this a web page saved as .xls? Government portals write only a piece of one: a <div>, or a bare title line, and
+  // then the table. But a CSV can hold a whole table inside a cell, so what surrounds the tables has to be tags alone
+  function isWebPage(text){
+    if (/^\s{0,99}<(?:!doctype|html|table|\?xml|meta|style|workbook)/i.test(text)) return true;
+    var m = /<table[\s>]/i.exec(text.slice(0, 4000)); if (!m) return false;
+    var lead = text.slice(0, m.index), bare = /^\s*</.test(lead) ? "" : lead.slice(0, lead.indexOf("<") < 0 ? lead.length : lead.indexOf("<"));
+    if (/[^>\s][ \t]*[\r\n]+\s*[^<\s]/.test(lead) || /[,;|\t"][ \t]*$/.test(bare)) return false; // a header line and the start of a row
+    return /<tr[\s>]/i.test(text.slice(m.index, m.index+4000)) && /<\/table>/i.test(text) && !/<\/table>\s*[^<\s]/i.test(text) && />\s*$/.test(text.slice(-200));
+  }
   function readText(text, opts){
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-    if (/^\s{0,99}<(?:!doctype|html|table|\?xml|meta|style|workbook)/i.test(text)){ // web page or older Excel XML saved as .xls
+    if (isWebPage(text)){ // or older Excel XML
       var rows = text.slice(0, 4000).indexOf("urn:schemas-microsoft-com:office:spreadsheet") >= 0 ? xmlSheetRows(text) : htmlRows(text);
       return tableFromRows(listReader(rows), opts);
     }
@@ -2460,15 +2556,21 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     var box = $("readNotes"), T = state.table, items = [], word = { totals:0, skipped:0 };
     T.notes.forEach(function(n){
       if (n.kind === "totals") items.push("Left out "+count(n.n, "total line")+" so sums aren't doubled. <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
+      if (n.kind === "loose") items.push("Left out "+count(n.n, "line")+" around the table, such as \u201c"+esc(n.such.slice(0,40))+"\u201d. <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
       if (n.kind === "skipped") items.push("Skipped "+count(n.n, "line")+" above the header row. <button type='button' class='linkbtn' data-do='header'>Start at the top instead</button>");
       if (n.kind === "unsure") items.push(count(n.n, "line")+" labelled as a total or closing balance "+(n.n===1?"doesn't":"don't")+" match the rows above, so "+(n.n===1?"it is":"they are")+" counted as data.");
+      if (n.kind === "again") items.push("Left out "+count(n.n, "line")+" that repeat"+(n.n===1?"s":"")+" the header."+(n.copies ? " "+count(n.copies, "row")+" below "+(n.n===1?"it":"them")+" "+(n.copies===1?"is a copy":"are copies")+" of earlier rows, so the same report may be in this file twice." : ""));
+      if (n.kind === "headings") items.push(count(n.n, "line")+" with only a name, such as \u201c"+esc(n.such.slice(0,30))+"\u201d, look"+(n.n===1?"s":"")+" like headings but count as rows. <button type='button' class='linkbtn' data-do='headings'>Make them a column</button>");
+      if (n.kind === "headed") items.push("Moved "+count(n.n, "heading line")+" into the column Heading. <button type='button' class='linkbtn' data-do='unheadings'>Put them back</button>");
+      if (n.kind === "grouped") items.push("<b>"+n.names.map(esc).join("</b>, <b>")+"</b>: blank on "+count(n.n, "row")+", as if only the first line of each group is filled in. <button type='button' class='linkbtn' data-do='filldown' data-cols='"+esc(JSON.stringify(n.names))+"'>Repeat down</button>");
       if (n.kind === "merged") items.push("Repeated the text of merged cells in "+count(n.n, "row")+" below them.");
       if (n.kind === "hidden") items.push("Includes "+count(n.n, "row")+" hidden in Excel by a filter or by hand.");
       if (n.kind === "unsaved") items.push(count(n.n, "formula")+" had no saved result and "+(n.n===1?"was":"were")+" read as blank. Open the file in Excel, save it, and try again.");
       if (n.kind === "noheader") items.push("No header row found, so columns are numbered. <button type='button' class='linkbtn' data-do='header'>Use the first row as names</button>");
     });
+    if (state.opts.fillDown) items.push("<b>"+state.opts.fillDown.map(esc).join("</b>, <b>")+"</b>: blanks repeat the line above. <button type='button' class='linkbtn' data-do='unfilldown'>Leave them blank</button>");
     if (state.opts.headerRow != null) items.push("Names are taken from the first line. <button type='button' class='linkbtn' data-do='autoheader'>Look for the header again</button>");
-    if (state.opts.keepTotals) items.push("Total lines are counted as data. <button type='button' class='linkbtn' data-do='untotals'>Leave them out</button>");
+    if (state.opts.keepTotals) items.push("Total lines and lines around the table are counted as data. <button type='button' class='linkbtn' data-do='untotals'>Leave them out</button>");
     T.cols.forEach(function(c){
       if (c.type === "date" && !c.sure && !c.forced && c.dict.some(function(s){ return /^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/.test(s); })) items.push("<b>"+esc(c.name)+"</b> could be day-first or month-first. Reading "+esc(c.sample)+" as "+esc(core.bucketLabel(core.parseDateValue(c.sample, "dmy"), "day"))+". <button type='button' class='linkbtn' data-do='mdy' data-col='"+esc(c.name)+"'>Month first</button>");
       if (c.bad) items.push("<b>"+esc(c.name)+"</b>: "+count(c.bad, "cell")+" couldn't be read as "+(c.type==="date"?"a date":"a number")+" and "+(c.bad===1?"is":"are")+" ignored, such as \u201c"+esc(c.badSample.slice(0,30))+"\u201d.");
@@ -3359,8 +3461,9 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     window.addEventListener("dragleave", function(e){ if (holdsFiles(e) && --depth <= 0) drag(false); });
     window.addEventListener("drop", function(e){ if (!holdsFiles(e)) return; e.preventDefault(); drag(false); handleFiles(e.dataTransfer.files); });
     on("readNotes", "click", function(e){ var b = e.target.closest("[data-do]"); if (!b) return; var act = b.getAttribute("data-do");
-      if (act === "mdy" || act === "number" || act === "addup"){ retype(b.getAttribute("data-col"), act === "mdy" ? "mdy" : act === "addup" ? "sum" : "numeric"); renderNotes(); } else if (act === "autoheader") reread({ headerRow:null }); else if (act === "totals") reread({ keepTotals:true }); else if (act === "untotals") reread({ keepTotals:false }); else reread({ headerRow:0 }); });
-    on("metabar", "change", function(e){ if (e.target.id === "sheetSel") reread({ sheet:e.target.value, headerRow:null, types:{} }); });
+      if (act === "mdy" || act === "number" || act === "addup"){ retype(b.getAttribute("data-col"), act === "mdy" ? "mdy" : act === "addup" ? "sum" : "numeric"); renderNotes(); } else if (act === "autoheader") reread({ headerRow:null }); else if (act === "totals") reread({ keepTotals:true }); else if (act === "untotals") reread({ keepTotals:false });
+      else if (act === "headings" || act === "unheadings") reread({ headings:act === "headings" }); else if (act === "filldown") reread({ fillDown:JSON.parse(b.getAttribute("data-cols")) }); else if (act === "unfilldown") reread({ fillDown:null }); else reread({ headerRow:0, headings:false, fillDown:null }); });
+    on("metabar", "change", function(e){ if (e.target.id === "sheetSel") reread({ sheet:e.target.value, headerRow:null, types:{}, headings:false, fillDown:null }); });
     on("typesTable", "change", function(e){ var name = e.target.getAttribute("data-col"); if (name !== null){ retype(name, e.target.value); renderNotes(); } });
 
     // key figures

@@ -581,6 +581,22 @@ console.log('\n== readText: formats ==');
   eq('old Mac line ends', G.readText('a,b\r1,2\r3,4').n, 2);
   eq('sep= line', G.readText('sep=;\na;b\n1;2\n').cols.length, 2);
   eq('a web page saved as .xls', cols(G.readText('<html><table><tr><th>Date</th><th>Amt</th></tr><tr><td>01/02/2024</td><td>1,200</td></tr></table>')), ['Date:date', 'Amt:numeric']);
+  // government portals save a piece of a web page as .xls: a <div>, or a bare title line, and then the table
+  const piece = '<div>\n\t<table class="x">\n\t\t<tr><th>Market</th><th>Arrivals</th><th>Date</th></tr><tr><td>Khanna</td><td>1,200</td><td>17 Feb 2024</td></tr><tr><td>Samrala</td><td>300</td><td>16 Feb 2024</td></tr>\n\t</table>\n</div>';
+  const seen3 = ['Market:categorical', 'Arrivals:numeric', 'Date:date'], pageCols = s => { const t = G.readText(s); return [cols(t), t.n]; };
+  eq('a piece of a web page', pageCols(piece), [seen3, 2]);
+  eq('a title line and then a piece of a web page', pageCols('Min,Max,Modal Price Deesa from 01-Jan-2000 (Total-2)' + piece), [seen3, 2]);
+  eq('a title with line breaks in it', pageCols('Price report<br>\nPunjab<br/>\n' + piece), [seen3, 2]);
+  (function () { // the other way: files that only have web code inside their cells stay CSV files
+    const T = '<table><tr><td>Size</td><td>5</td></tr></table>', rowsOf = s => { const t = G.readText(s); return [t.n, t.cols.length]; };
+    eq('a product list with tables in its descriptions', rowsOf('ID,Name,Description\n1,Bag,"' + T + '"\n2,Sack,"' + T + '"\n3,Rope,"<div>' + T + '</div>"\n'), [3, 3]);
+    eq('the same without quotes', rowsOf('ID,Name,Description\n1,Bag,' + T + '\n2,Sack,<div>' + T + '</div>\n3,Rope,' + T + '\n'), [3, 3]);
+    eq('the same with tabs', rowsOf('ID\tName\tDescription\n1\tBag\t' + T + '\n2\tSack\t<p>' + T + '</p>\n3\tRope\t' + T + '\n'), [3, 3]);
+    eq('the same without a header', G.readText('1,Bag,<div>' + T + '</div>\n2,Sack,<div>' + T + '</div>\n3,Rope,' + T + '\n').n, 3);
+    eq('one row in quotes', rowsOf('ID,Description\n1,"<div>' + T + '</div>"\n'), [1, 2]);
+    eq('a column name in bold', rowsOf('<b>ID</b>,Description\n1,' + T + '\n2,' + T + '\n'), [2, 2]);
+    eq('the word table in a sentence', rowsOf('Note,Amt\n<table missing>,5\nsee table,6\n'), [2, 2]);
+  })();
   const u16 = new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('N\u0930', 'utf16le')]));
   eq('UTF-16 text', G.decodeBytes(u16).replace('\uFEFF', ''), 'N\u0930');
   eq('Windows-1252 text', G.decodeBytes(new Uint8Array([67, 97, 102, 0xe9])), 'Caf\u00e9');
@@ -588,6 +604,76 @@ console.log('\n== readText: formats ==');
   eq('cells that do not fit the type are counted', [c.type, c.bad, c.badSample], ['numeric', 1, 'oops']);
   eq('a type can be forced', G.buildColumn('A', ['', '01/02/2024'], new Int32Array([1]), { type: 'date', order: 'mdy' }).ts[1], new Date(2024, 0, 2).getTime());
 })();
+
+console.log('\n== readText: reports with headings and names printed once ==');
+(function () {
+  const note = t => t.notes.filter(n => n.kind === 'grouped' || n.kind === 'headings').map(n => n.kind + ':' + (n.names || [n.n, n.such]).join('/'));
+  const by = (t, a, b) => { const o = {}, c = col(t, a), v = col(t, b).num; for (let i = 0; i < t.n; i++) o[c.dict[c.codes[i]] || '-'] = (o[c.dict[c.codes[i]] || '-'] || 0) + (v[i] || 0); return Object.fromEntries(Object.entries(o).sort()); };
+  // a mandi report: the market once per group, dates starting again in each
+  const mandi = 'Market,Arrival Date,Arrivals (Tonnes),Modal Price\nAbohar,02/05/2016,15,800\n,03/05/2016,20,810\n,04/05/2016,5,790\nAmritsar,02/05/2016,100,700\n,03/05/2016,90,NR\n,04/05/2016,80,720\nKhanna,02/05/2016,7,900\n,04/05/2016,8,910\n';
+  let t = G.readText(mandi);
+  eq('a name printed once per group is pointed out, and nothing is changed', [note(t), by(t, 'Market', 'Arrivals (Tonnes)')], [['grouped:Market'], { '-': 203, Abohar: 15, Amritsar: 100, Khanna: 7 }]);
+  t = G.readText(mandi, { fillDown: ['Market'] });
+  eq('repeated down on request', [t.n, kinds(t), by(t, 'Market', 'Arrivals (Tonnes)')], [8, ['filled5'], { Abohar: 40, Amritsar: 270, Khanna: 15 }]);
+  // a Tally voucher over several lines: date, type and number only on the first
+  const tally = 'Date,Voucher Type,Invoice Number,Ledger Name,Dr,Cr\n20/04/2023,Sales,201,National Traders,1858.5,\n,,,Sales,,1575\n,,,CGST,,141.75\n,,,SGST,,141.75\n20/04/2023,Sales,202,Garg Stores,118,\n,,,Sales,,100\n,,,CGST,,9\n,,,SGST,,9\n21/04/2023,Sales,203,Sidhu Agro,236,\n,,,Sales,,200\n,,,CGST,,18\n,,,SGST,,18\n';
+  t = G.readText(tally);
+  eq('the date and number of a voucher too', note(t), ['grouped:Date/Voucher Type/Invoice Number']);
+  t = G.readText(tally, { fillDown: ['Date', 'Voucher Type', 'Invoice Number'] });
+  eq('so every line of a voucher gets its date', [col(t, 'Date').counts[0], Array.from(col(t, 'Invoice Number').codes)], [0, [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]]);
+  // the crop on a line of its own above its markets
+  const daily = 'Market,Arrivals,Unit,Variety,Modal Price\nGroup:Cereals,,,,\nMaize,,,,\nKhanna,44,Tonnes,Hybrid,2350\nSamrala,10,Tonnes,Local,2300\nPaddy(Common),,,,\nKhanna,15,Tonnes,Coarse,2400\nGroup:Pulses,,,,\nMoong,,,,\nDoraha,3,Tonnes,Local,7100\nKhanna,4,Tonnes,Local,7000\n';
+  t = G.readText(daily);
+  eq('heading lines are pointed out and stay rows', [t.n, note(t)], [10, ['headings:5/Maize']]);
+  t = G.readText(daily, { headings: true });
+  eq('or become a column', [t.n, kinds(t), t.cols[0].name, by(t, 'Heading', 'Arrivals')], [5, ['headed5'], 'Heading', { Maize: 54, Moong: 7, 'Paddy(Common)': 15 }]);
+  eq('a column already called Heading keeps its name', G.readText(daily.replace('Variety', 'Heading'), { headings: true }).cols.map(c => c.name).slice(0, 5), ['Heading (2)', 'Market', 'Arrivals', 'Unit', 'Heading']);
+  // the same report pasted twice into one file
+  const half = 'Market,Date,Bags\nKhanna,01/04/2024,5\nDoraha,02/04/2024,6\nSamrala,03/04/2024,7\n', again = t => t.notes.filter(n => n.kind === 'again').map(n => [n.n, n.copies]);
+  t = G.readText(half + half);
+  eq('a header line in the middle is not a row, and the copies are counted', [t.n, col(t, 'Bags').bad, again(t)], [6, 0, [[1, 3]]]);
+  t = G.readText(half + half.replace('5\n', '9\n').replace('6\n', '8\n').replace('7\n', '4\n'));
+  eq('two different months under each other are fine', [t.n, again(t)], [6, [[1, 0]]]);
+  eq('names again with extra spaces', again(G.readText(half + 'Market , Date,Bags\nRajpura,04/04/2024,1\n')), [[1, 0]]);
+  eq('a row that only shares some words with the header is data', (x => [x.n, again(x)])(G.readText('Item,Kind,Qty\nItem,Kind,4\nItem,Other,5\nBag,Kind,6\n')), [3, []]);
+  eq('so is a row of a one-column list', G.readText('Name\nAsha\nName\nBala\n').n, 3);
+  eq('and copies without a second header are not commented on', (x => [x.n, again(x)])(G.readText('Q1,Q2,Q3\nYes,No,Yes\nYes,No,Yes\nNo,No,Yes\nYes,No,Yes\n')), [4, []]);
+  // the other way: ordinary files with gaps are left alone and not commented on
+  eq('walk-in customers without a name', note(G.readText('Customer,Date,Amt\nGarg,01/04/2024,5\n,01/04/2024,6\n,02/04/2024,7\nSidhu,02/04/2024,8\n,03/04/2024,9\nGarg,03/04/2024,4\n,04/04/2024,3\nSidhu,05/04/2024,2\n')), []);
+  eq('one name missing here and there', note(G.readText('Market,Date,Amt\nKhanna,01/04/2024,5\nDoraha,01/04/2024,6\n,02/04/2024,7\nSamrala,02/04/2024,8\nRajpura,03/04/2024,9\n')), []);
+  eq('money out and money in are not names', note(G.readText('Withdrawal,Deposit,Date,Balance\n500,,01/04/2024,1500\n,200,02/04/2024,1700\n,350,03/04/2024,2050\n120,,04/04/2024,1930\n,80,05/04/2024,2010\n75,,06/04/2024,1935\n')), []);
+  eq('contacts of whom only the name is known', note(G.readText('Name,Phone,City,Email\nAsha,98,Khanna,a@x\nBala,,,\nChand,97,Doraha,c@x\nDev,,,\nEsha,96,Samrala,e@x\n')), []);
+  eq('a list that is mostly gaps', note(G.readText('Name,Phone,City,Email\nAsha,,,\nBala,98,,\nChand,,Doraha,\nDev,,,\nEsha,96,,e@x\n')), []);
+})();
+
+console.log('\n== readText: lines around the table in bank and ledger exports ==');
+(function () {
+  const loose = t => t.notes.filter(n => n.kind === 'loose').map(n => n.n), S = '********,**************,********,**********,**********,************\n';
+  const bank = 'EXAMPLE BANK Ltd.,,,,Page No .: 1,\nStatement From : 01/04/2026 To : 05/04/2026,,,,,\n' + S + 'Date,Narration,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance\n' + S +
+    '01/04/26,UPI-GARG,01/04/26,645.50,,9354.50\n02/04/26,NEFT SIDHU,02/04/26,,5000.00,14354.50\n03/04/26,CHQ PAID,03/04/26,1200.25,,13154.25\n04/04/26,ATM,04/04/26,2000.00,,11154.25\n05/04/26,NEFT MILLS,05/04/26,,750.00,11904.25\n' + S +
+    ',,,,,\nSTATEMENT SUMMARY  :-,,,,,\nOpening Balance,Dr Count,Cr Count,Debits,Credits,Closing Bal\n10000.00,3,2,3845.75,5750.00,11904.25\nGenerated On: 06-Apr-2026,,,,,\n';
+  let t = G.readText(bank);
+  eq('a statement framed in stars, with a summary under it', [cols(t), t.n, sums(bank).slice(0, 2)], [['Date:date', 'Narration:categorical', 'Value Dt:date', 'Withdrawal Amt.:numeric', 'Deposit Amt.:numeric', 'Closing Balance:numeric'], 5, [3845.75, 5750]]);
+  t = G.readText('Txn Date\tDescription\tDebit\tCredit\n1 Apr 2026\tUPI\t100\t\n2 Apr 2026\tNEFT\t\t250\n3 Apr 2026\tATM\t40\t\n\n**This is a computer generated statement and does not require a signature');
+  eq('a sentence under a statement is not a row', [t.n, loose(t)], [3, [1]]);
+  t = G.readText('Test Traders,,,,,\nDay Book,,,,,\nDate,Particulars,Vch Type,Vch No.,Debit Amount,Credit Amount\n,,,,Inwards Qty,Outwards Qty\n01-Apr-26,Garg,Sales,1,500.00,\n02-Apr-26,Sidhu,Receipt,2,,300.00\n03-Apr-26,Mills,Sales,3,250.00,\n');
+  eq('nor is a second line of column names', [t.n, loose(t), nums(t, 'Debit Amount').map(v => v || 0)], [3, [1], [500, 0, 250]]);
+  eq('both can be kept', G.readText('Date,Item,Amt\n01/04/2026,A,1\n02/04/2026,B,2\n03/04/2026,C,3\nEnd of report,,\n', { keepTotals: true }).n, 4);
+  // the other way
+  const same = (name, txt, n) => { const x = G.readText(txt); eq(name, [x.n, loose(x)], [n, []]); };
+  same('star ratings are data', 'Food,Service\n***,****\n*****,***\n**,*****\n', 3);
+  same('a last row with only a name is data', 'Name,Phone,City\nAsha,98,Khanna\nBala,97,Doraha\nChand,,\n', 3);
+  same('a last market that did not report is data', 'Market,Min,Max\nKhanna,2100,2300\nDoraha,2000,2200\nSamrala,NR,NR\n', 3);
+  same('so is a first one', 'Market,Min,Max\nSamrala,NR,NR\nKhanna,2100,2300\nDoraha,2000,2200\nRajpura,2050,2250\n', 4);
+  same('a last row whose date is not known yet still has its amount', 'Date,Party,Amt\n01/04/2026,Garg,5\n02/04/2026,Sidhu,6\n03/04/2026,Gill,7\nnot fixed,Mills,8\n', 4);
+  same('a row of dashes for missing values is data', 'Date,Party,Amt\n01/04/2026,Garg,5\n-,Sidhu,-\n03/04/2026,Gill,7\n', 3);
+  (function () { // ordinary tables with gaps and unreadable cells keep every row
+    let r = 5, lost = 0; const I = n => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return Math.floor(r / 0x7fffffff * n); };
+    for (let k = 0; k < 2000; k++) { const L = ['Date,Party,Bags,Rate'], n = 5 + I(25); for (let i = 0; i < n; i++) L.push([I(9) ? pad2(1 + I(28)) + '/04/2024' : ['', 'n.a.'][I(2)], ['Khanna', 'Garg', 'Sidhu', 'Mills'][I(4)], I(9) ? 1 + I(50) : ['', 'NR', '-'][I(3)], I(9) ? 100 + I(5000) : ['', 'NR', '-'][I(3)]].join()); if (loose(G.readText(L.join('\n'))).length) lost++; }
+    ok('2,000 random tables with gaps lose no first or last row', lost === 0, lost + ' tables');
+  })();
+})();
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
 /* ───────────────────── filters, sorting, export ───────────────────── */
 console.log('\n== filters, search, sort, CSV out ==');
