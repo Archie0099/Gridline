@@ -1385,6 +1385,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     var once = opts.fillDown || list[0].isName ? [] : printedOnce(built, n); if (once.length) notes.push({ kind:"grouped", n:built[0].counts[0], names:once });
     return { n:n, cols:built, notes:notes, headerRow:H.row };
   }
+  var UNIT_NAME = /^(?:rs|inr|\u20b9|qtls?|kgs?|mt|tonnes?|bags?|nos?|%)\.?$/i; // under a name these only say what it is counted in
   // Column names on two lines: "Closing Balance" over "Debit" and "Credit". A name reaches over the unnamed columns to its
   // right. When neighbours both have a name above and below, the lower line only holds units, and the upper one is enough
   function joinNames(up, low){
@@ -1393,7 +1394,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     for (j=0;j+1<n;j++) if (at(up, j) && at(low, j) && at(low, j) !== at(up, j) && at(up, j+1) && at(low, j+1)) units = true;
     for (j=0;j<n;j++){
       var a = at(up, j), b = at(low, j); if (a) over = a;
-      if (a) out[j] = b && b !== a && !units && !at(up, j+1) && at(low, j+1) ? a+" "+b : a;
+      if (a) out[j] = b && b !== a && !units && ((!at(up, j+1) && at(low, j+1)) || !UNIT_NAME.test(b)) ? a+" "+b : a;
       else out[j] = b && over && !units ? over+" "+b : b;
     }
     return out;
@@ -1408,7 +1409,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       if (has(up, j)){
         var x = String(up[j]).trim(); if (!data || /[:=]$/.test(x) || readsAsFigure(x)) return false;
         lead = j; if (!has(low, j)) over = true;
-        else if (!(j+1 < n && !has(up, j+1) && has(low, j+1)) && !/^(?:rs|inr|\u20b9|qtls?|kgs?|mt|tonnes?|bags?|nos?|%)\.?$/i.test(String(low[j]).trim())) return false;
+        else if (!(j+1 < n && !has(up, j+1) && has(low, j+1)) && !UNIT_NAME.test(String(low[j]).trim())) return false;
       } else if (has(low, j)){ if (lead < 0 || !has(low, lead)) return false; }
       else if (data) return false;
     }

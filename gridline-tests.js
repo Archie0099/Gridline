@@ -890,6 +890,13 @@ console.log('\n== readText: title lines, voucher numbers and totals that do not 
   eq('one that matches, one that is rounded, and no total at all', [off('Party,Bags / Garg,100 / Gill,250 / Grand Total,350'), off('Party,Amt / Garg,100.40 / Gill,250.30 / Sidhu,10.45 / Grand Total,361'), off('Party,Bags / Garg,100 / Gill,250')], [[], [], []]);
   eq('rates are not compared', off('Party,Bags,Rate / Garg,100,20 / Gill,250,30 / Grand Total,350,25'), []);
   eq('and a question is enough by itself', kinds(T('Item,Amount / Rent,1500 / Salary,5000 / Fuel,5000 / Less Advance,5000 / Grand Total,6500')), ['maybe2', 'totals1']);
+  eq('words over a single name may be part of a title', names('Arrivals,Khanna branch,,,,Draft / ,Party,Bags,Rate,Amount,Net / Wheat,Garg,10,20,200,190 / Maize,Gill,40,50,2000,1900 / Bajra,Sidhu,5,6,30,29'), ['Column 1', 'Party', 'Bags', 'Rate', 'Amount', 'Net']);
+  eq('a zone over one mandi keeps the name of the mandi', names('Zone,North,,South / ,Khanna,Samrala,Moga / Wheat,10,20,30 / Maize,40,50,60 / Bajra,5,6,7'), ['Zone', 'North Khanna', 'North Samrala', 'South Moga']);
+  const reg = 'Date,Head,Party,Type,Amount / ' + [1, 2, 3, 4, 5].map(d => '0' + d + '/04/2026,Rent,Garg,Cash,' + d * 100).join(' / ');
+  eq('open rows made of the words of a summary', [',Debit,Credit,Deposit,', ',Opening Balance,Opening Balance,Opening Balance,', ',Opening Balance,Garg,Cash,'].map(x => T(reg + ' / ' + x).n), [6, 6, 6]);
+  eq('round figures that agree by chance are asked about', kinds(T('Item,Amount / Rent,1000 / Shop,500 / Godown,500 / Freight,500 / Labour,500 / Grand Total,1500')), ['maybe2', 'totals1']);
+  eq('so is a report with a line that stands alone', kinds(T('Particulars,Amount / Loans,30123 / Bank,10023 / Cousin,20100 / Creditors,70456 / Garg,30056 / Gill,40400 / Profit,9111 / Grand Total,109690')), ['maybe2', 'totals1']);
+  eq('nor when several lines stand alone', kinds(T('Particulars,Amount / Loans,300 / Bank,100 / Cousin,200 / Creditors,700 / Garg,300 / Gill,400 / Profit,51 / Rent,62 / Tax,73 / Grand Total,1186', { groupTotals: true })).filter(k => /grouped/.test(k)), []);
   eq('the names of groups are not offered to be repeated', kinds(T('Particulars,Amount / Capital Account,900 / Loans,3000 / Bank,1000 / Cousin,2000 / Creditors,700 / Garg,300 / Gill,400 / Grand Total,4600', { groupTotals: true })).filter(k => /grouped/.test(k)), []);
 })();
 
