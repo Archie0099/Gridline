@@ -2841,7 +2841,7 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
 
   function renderMainChart(){
     var X = state.chartX, agg = state.agg, Y = state.chartY, xCol = state.by[X];
-    state._fc = null; state._bt = null; state.mainRange = null;
+    state._fc = null; state._bt = null;
     if (xCol.type === "numeric") renderScatter(X, Y); else renderSeries(X, Y, agg, xCol);
     renderForecastAccuracy();
   }
