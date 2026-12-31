@@ -8,7 +8,7 @@ Live demo: https://archie0099.github.io/Gridline/
 
 ## Features
 
-- **Reads real files:** CSV, TSV, pasted rows, and Excel workbooks with a sheet picker. It skips title lines above the header and the summary under a bank statement, leaves out total and subtotal lines so sums are not doubled, takes the group totals out of an Excel pivot, reads the .xls reports of the Agmarknet mandi price portal, and understands rupee amounts, lakh commas, Dr and Cr, decimal commas, and most ways of writing a date. Whatever it did to the file is listed at the top, with a button to undo the choices that change the figures.
+- **Reads real files:** CSV, TSV, pasted rows, and Excel workbooks with a sheet picker. It skips title lines above the header and the summary under a bank statement, leaves out total and subtotal lines so sums are not doubled, takes the group totals out of an Excel pivot or a Tally trial balance, reads the .xls reports of the Agmarknet mandi price portal, and understands rupee amounts, lakh commas, Dr and Cr, decimal commas, and most ways of writing a date. Whatever it did to the file is listed at the top, with a button to undo the choices that change the figures.
 - **Column types:** each column is read as a date, text, or a number that is added up, averaged, or treated as a running balance. If a guess is wrong, change it from the Columns table and everything updates.
 - **Charts:** time series, bars, distributions, top categories, and scatter plots of two measures, with an optional split by a second column and moving averages.
 - **Filters:** any number of columns at once, by value, range, or date. Clicking a bar, or a point on a time series, filters to it.

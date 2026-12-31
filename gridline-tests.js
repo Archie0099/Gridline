@@ -770,6 +770,37 @@ console.log('\n== readText: found in the second review ==');
   eq('a stock moved by an amount marked In or Out', (() => { let b = 500, k = 3; const L = ['Date,Move,Bags,Stock']; for (let i = 0; i < 40; i++) { k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff; const a = k % 90 + 1, c = (k >> 8) % 3 > 0; b += c ? a : -a; L.push([pad2(i % 28 + 1) + '/04/2026', c ? 'In' : 'Out', a, b].join()); } const t = G.readText(L.join('\n')); return G.isRunning(G.tableView(t, null), 'Stock', ['Bags', 'Stock'], ['Move']); })(), true);
 })();
 
+console.log('\n== readText: layouts seen in other people\'s sample files ==');
+(function () {
+  const S = txt => txt.replace(/ \/ /g, '\n') + '\n', sumsOf = t => t.cols.filter(c => c.num && c.kind === 'sum').map(c => +Array.from(c.num).reduce((a, v) => a + (v || 0), 0).toFixed(2)), R = (txt, o) => { const t = G.readText(S(txt), o); return [t.n].concat(sumsOf(t)); };
+  const hdfc = 'Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance / ' + [1, 2, 3, 4, 5, 6].map(d => '0' + d + '/09/26,NEFT ' + d + ',REF' + d + ',0' + d + '/09/26,' + (d % 2 ? d * 1000 + '.50' : '') + ',' + (d % 2 ? '' : d * 500 + '.25') + ',' + (24000 + 7 * d * d) + '.00').join(' / ');
+  const right = [6, 9001.5, 6000.75];
+  eq('a bank summary that starts in the second column', R(hdfc + ' / ,,,,,, / ,Statement Summary :-,,,,, / ,Opening Balance,Dr Count,Cr Count,Debits,Credits,Closing Bal / ,"10,000.00",3,3,"9,001.50","6,000.75","24,252.00"').slice(0, 3), right);
+  eq('one with most of its figures missing', R(hdfc + ' / STATEMENT SUMMARY :-,,,,,, / Opening Balance,Dr Count,Cr Count,Debits,Credits,Closing Bal, / 62450.30,,,,,115150.60, / Generated On: 31/10/2026,,,,,,').slice(0, 3), right);
+  eq('one that is cut off after its names', R(hdfc + ' / STATEMENT SUMMARY :-,,,,,, / Opening Balance,Dr Count,Cr Count,Debits,Credits,Closing Bal,').slice(0, 3), right);
+  const kotak = 'Sl. No.,Transaction Date,Description,Amount,Dr/Cr,Balance / ' + [1, 2, 3, 4, 5].map(d => d + ',0' + d + '-08-2026,UPI ' + d + ',"' + d + ',000.00",' + (d % 2 ? 'DR' : 'CR') + ',"5' + d + ',500.00"').join(' / ');
+  eq('opening and closing balance under a statement', R(kotak + ' / ,,,,, / Opening balance,"90,000.00",,,, / Closing balance,"1,234.00",,,,').slice(0, 2), [5, 15000]);
+  eq('a legend under a statement', R(kotak + ' / ,,,,, / Legends,,For any queries contact your branch.,,, / BIL,,Internet bill payment,,,').slice(0, 2), [5, 15000]);
+  // Tally
+  const ledger = 'Date,Particulars,,,Vch Type,Vch No.,Debit,Credit / 1-Apr-26,By,Opening Balance,,,,100000.00, / 2-Apr-26,To,Garg Traders,,Payment,1,,1200.00 / 3-Apr-26,To,Sidhu Agro,,Payment,2,,77750.00 / 4-Apr-26,By,Punjab Mills,,Receipt,3,5500.00, / 5-Apr-26,By,Gill Foods,,Receipt,4,8500.00,';
+  eq('closing lines of a ledger with a total one column off', R(ledger + ' / ,,114000.00,,,,,78950.00 / ,By,Closing Balance,,,,,35050.00 / ,,114000.00,,,,,114000.00'), [5, 114000, 78950]);
+  eq('Current Total without figures is not a row', R('Date,Particulars,Vch Type,Debit,Credit,Balance / 01-04-2024,Garg,Sales,"5,000.50",,"5,000.50 Dr" / 03-04-2024,Gill,Receipt,,"2,000.00","3,000.50 Dr" / 05-04-2024,Sidhu,Sales,700.00,,"3,700.50 Dr" / ,Current Total,,,,').slice(0, 3), [3, 5700.5, 2000]);
+  const trial = 'Example Trading / Trial Balance / 1-Apr-2025 to 31-Mar-2026 /  / Particulars,Closing Balance, / ,Debit,Credit / Current Assets,"17,000.00", /    Cash-in-Hand,"5,000.00", /    Sundry Debtors,"12,000.00", / Current Liabilities,,"7,000.00" /    Sundry Creditors,,"7,000.00" / Sales Accounts,,"30,000.00" /    Sales - Local,,"30,000.00" / Indirect Expenses,"20,000.00", /    Office Rent,"8,000.00", /    Salaries,"12,000.00", / Grand Total,"37,000.00","37,000.00"';
+  let t = G.readText(S(trial).replace(/\n \n/, '\n\n'));
+  eq('a Tally trial balance adds up to its own grand total', [t.n, sumsOf(t)], [6, [37000, 37000]]);
+  eq('and keeps the names of its columns and groups', [t.cols.map(c => c.name), t.cols[0].dict.slice(1)], [['Heading', 'Particulars', 'Closing Balance Debit', 'Closing Balance Credit'], ['Current Assets', 'Current Liabilities', 'Sales Accounts', 'Indirect Expenses']]);
+  // the other way
+  eq('a trial balance without groups', R('Particulars,Debit,Credit / Cash,"5,000.00", / Debtors,"12,000.00", / Creditors,,"7,000.00" / Capital,,"10,000.00" / Grand Total,"17,000.00","17,000.00"'), [4, 17000, 17000]);
+  eq('undated bookings of a head called Credit Sales keep their amounts', R('Date,Head,Type,Bags / ' + [1, 2, 3, 4, 5, 6].map(d => '0' + d + '/04/2026,Maize,Sale,' + d * 100).join(' / ') + ' / Pending,Credit Sales,Opening,700 / Pending,Credit Sales,Closing,800'), [8, 3600]);
+  eq('an account called Closing Balance Adjustment is a row', R('No,Account,Amount / 1,Rent,500 / 2,Fuel,700 / 3,Freight,950 / Closing stock,Maize,"1,234"'), [4, 3384]);
+  eq('a party with a number for a name', R('Date,Party,Bags / 01/04/2026,Garg,1500 / 02/04/2026,420,1500 / 03/04/2026,Gill,900 / 04/04/2026,Sidhu,40'), [4, 3940]);
+  (function () { // lists whose grand total is simply wrong must not be taken for groups
+    let r = 31, bad = 0, eg = ''; const I = n => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return Math.floor(r / 0x7fffffff * n); };
+    for (let k = 0; k < 3000; k++) { const top = [9, 100, 5000, 90000][k % 4], n = 4 + I(16), L = ['Party,Bags']; let g = 0; for (let i = 0; i < n; i++) { const a = 1 + I(top); g += a; L.push('P' + i + ',' + a); } L.push('Grand Total,' + Math.max(1, g + (I(2) ? 1 : -1) * (1 + I(top)))); const t = G.readText(L.join('\n')); if (t.n !== n) { bad++; eg = L.join(' / '); } }
+    ok('3,000 lists with a wrong grand total keep their rows', bad <= 30, bad + ' lists, ' + eg.slice(0, 160));
+  })();
+})();
+
 /* ───────────────────── filters, sorting, export ───────────────────── */
 console.log('\n== filters, search, sort, CSV out ==');
 (function () {
