@@ -104,18 +104,19 @@ server.listen(0, async () => {
   // ── Phase 1: dashboard + analytics ──
   curr = 'ingest'; await p.goto(U, { waitUntil: 'load' }); await ingest(CSV);
   ck('dashboard renders', (await cw('mainChart')) > 0 && await noLeak());
-  curr = 'forecast'; await p.click('#fcSeg button[data-fc="12"]'); await p.waitForTimeout(400);
+  curr = 'forecast'; await p.selectOption('#cFc', '12'); await p.waitForTimeout(400);
   ck('forecast + backtest readout shows', !(await p.$eval('#fcAccuracy', e => e.classList.contains('hidden'))) && (await p.$eval('#fcAccuracy .verdict', e => !!e).catch(() => false)));
   curr = 'chart-cycle'; for (const t of ['bar', 'area', 'line']) { await p.click('#typeSeg button[data-type="' + t + '"]'); await p.waitForTimeout(120); }
-  await p.click('#fcSeg button[data-fc="0"]'); await p.waitForTimeout(150);
+  await p.selectOption('#cFc', '0'); await p.waitForTimeout(150);
   ck('chart type cycling clean', (await cw('mainChart')) > 0 && await noLeak());
-  // the two heavy panels are drawn when they come near the screen
-  const reach = async (id, canvas) => { await p.$eval('#' + id, e => e.scrollIntoView()); for (let i = 0; i < 40 && !(await p.$eval('#' + canvas, e => !!(window.Chart.getChart(e)))); i++) await p.waitForTimeout(50); };
+  // the two heavy panels are drawn when their tab is open and they come near the screen
+  ck('a hidden panel is not drawn', await p.evaluate(() => !window.Chart.getChart(document.getElementById('dcResidual')) && !window.Chart.getChart(document.getElementById('clChart'))));
+  const reach = async (id, canvas) => { await p.click('[data-tab="' + id + '"]'); await p.$eval('#' + id, e => e.scrollIntoView()); for (let i = 0; i < 40 && !(await p.$eval('#' + canvas, e => !!(window.Chart.getChart(e)))); i++) await p.waitForTimeout(50); };
   await reach('sec-decompose', 'dcResidual');
-  ck('decompose: 4 panels render', (await cw('dcObserved')) > 0 && (await cw('dcTrend')) > 0 && (await cw('dcSeasonal')) > 0 && (await cw('dcResidual')) > 0);
+  ck('decompose: 4 panels render', (await cw('dcObserved')) > 0 && (await cw('dcTrend')) > 0 && (await cw('dcSeasonal')) > 0 && (await cw('dcResidual')) > 0 && await p.$eval('#dcTrend', e => e.clientWidth > 600));
   await reach('sec-cluster', 'clChart');
-  ck('cluster: scatter + chips', (await cw('clChart')) > 0 && (await p.$$eval('#clSummary .cl-chip', e => e.length)) >= 2);
-  ck('statistics: correlation heatmap', (await p.$$eval('#corrBody td.cell', e => e.length)) > 0);
+  ck('cluster: scatter + chips', (await cw('clChart')) > 0 && (await p.$$eval('#clSummary li', e => e.length)) >= 2);
+  await p.click('#tab-stats'); ck('statistics: correlation heatmap', (await p.$$eval('#corrBody td.cell', e => e.length)) > 0);
 
   // ── Phase 2: exports + pagination ──
   curr = 'exports';
@@ -126,7 +127,7 @@ server.listen(0, async () => {
   ck('pagination works', /Page \d+ \/ \d+/.test(await p.$eval('#pager', e => e.textContent)) && (await p.$eval('#pgNext', e => e.disabled)));
 
   // ── Phase 3: SQL + JOIN + export + save ──
-  curr = 'sql-enable'; await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 });
+  curr = 'sql-enable'; await p.click('#tab-sql'); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 });
   ck('SQL engine loads + default query', (await p.$$eval('#sqlResult table tbody tr', e => e.length)) > 0);
   curr = 'sql-join'; await p.setInputFiles('#sqlAddTable', REF); await p.waitForFunction(() => document.querySelectorAll('#sqlSchema .sql-tablegrp').length === 2, null, { timeout: 60000 }).catch(() => {});
   ck('2nd table registered', (await p.$$eval('#sqlSchema .sql-tablegrp', e => e.length)) === 2);
@@ -140,10 +141,10 @@ server.listen(0, async () => {
   ck('query saved to localStorage', JSON.parse(await p.evaluate(() => localStorage.getItem('gridline.savedQueries') || '[]')).length >= 1);
 
   // ── Phase 4: reload persistence ──
-  curr = 'reload'; await p.reload({ waitUntil: 'load' }); await ingest(CSV); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 }); await p.waitForTimeout(200);
+  curr = 'reload'; await p.reload({ waitUntil: 'load' }); await ingest(CSV); await p.click('#tab-sql'); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 }); await p.waitForTimeout(200);
   ck('saved query persists across reload', (await p.$$eval('#sqlSaved option', e => e.length)) >= 2);
   await p.selectOption('#sqlSaved', '0'); await p.waitForTimeout(150); await p.click('#sqlDeleteSaved'); await p.waitForTimeout(200);
-  await p.reload({ waitUntil: 'load' }); await ingest(CSV); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 });
+  await p.reload({ waitUntil: 'load' }); await ingest(CSV); await p.click('#tab-sql'); await p.click('#sqlEnable'); await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 });
   ck('delete persists across reload', (await p.$eval('#sqlSaved', e => e.style.display === 'none')) || (await p.$$eval('#sqlSaved option', e => e.length)) < 2);
 
   // ── Phase 4b: SQL sees the same numbers and dates as the dashboard ──
@@ -163,15 +164,16 @@ server.listen(0, async () => {
   await ingest(CSV);
 
   // ── Phase 4c: working with the charts and filters ──
-  curr = 'chart-click'; const chips = () => p.$eval('#chips', e => e.classList.contains('hidden') ? '' : e.innerText.replace(/\s+/g, ' ')), changed = async was => { for (let i = 0; i < 60 && (await chips()) === was; i++) await p.waitForTimeout(50); await p.waitForTimeout(60); };
-  const clickPoint = async (id, i) => { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(80); const xy = await p.evaluate(([id, i]) => { const c = window.Chart.getChart(id), e = c.getDatasetMeta(0).data[i], r = c.canvas.getBoundingClientRect(), q = e.getCenterPoint(); return [r.x + q.x, r.y + q.y]; }, [id, i]); const was = await chips(); await p.mouse.click(xy[0], xy[1]); await changed(was); };
-  await clickPoint('topChart', 1); const c1 = await chips(); await clickPoint('topChart', 0); const c2 = await chips();
+  curr = 'chart-click'; const chips = () => p.evaluate(() => { const on = [...document.querySelectorAll('#pills .pill.on')]; return on.length ? (document.getElementById('shown').innerText + ' ' + on.map(e => e.innerText).join(' ')).replace(/\s+/g, ' ') : ''; }), changed = async was => { for (let i = 0; i < 60 && (await chips()) === was; i++) await p.waitForTimeout(50); await p.waitForTimeout(60); };
+  const clickPoint = async (id, i) => { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(80); const xy = await p.evaluate(([id, i]) => { const c = window.Chart.getChart(id), e = c.getDatasetMeta(0).data[i], r = c.canvas.getBoundingClientRect(), q = e.getCenterPoint(); return [r.x + q.x, r.y + q.y]; }, [id, i]); const was = await chips(); await p.mouse.click(xy[0], xy[1]); await changed(was); };
+  await p.click('#topBody button:nth-child(2)'); await p.waitForTimeout(150); const c1 = await chips(); await p.click('#topBody button:nth-child(1)'); await p.waitForTimeout(150); const c2 = await chips();
   ck('clicking a bar filters, clicking it again clears', /of 200 rows/.test(c1) && c2 === '', c1 + ' | ' + c2);
-  await p.selectOption('#cGran', 'month'); await clickPoint('mainChart', 2); ck('clicking a month narrows the dates to it', /1 Mar .26 to 31 Mar .26|Mar .26/.test(await chips()), await chips()); await p.click('#clearFilters'); await p.selectOption('#cGran', 'auto');
-  curr = 'slider'; const dual = await p.$('.dual'); await dual.scrollIntoViewIfNeeded(); await p.waitForTimeout(200); const top0 = (await dual.boundingBox()).y;
+  const step = async g => { await p.selectOption('#cX', await p.$eval('#cX option[data-col="Date"][data-gran="' + g + '"]', e => e.value)); await p.waitForTimeout(80); }; await step('month'); await clickPoint('mainChart', 2); ck('clicking a month narrows the dates to it', /1 Mar .26 to 31 Mar .26|Mar .26/.test(await chips()), await chips()); await p.click('#clearFilters'); await step('auto');
+  const openPill = async name => { const at = await p.$$('#pills .b'); for (const b of at) if (await b.getAttribute('data-col') === name) { if (await b.getAttribute('aria-expanded') !== 'true') await b.evaluate(e => e.click()); await p.waitForTimeout(60); return; } throw new Error('no filter button for ' + name); };
+  curr = 'slider'; await openPill('Amount'); const dual = await p.$('.dual'); await p.waitForTimeout(200); const top0 = (await dual.boundingBox()).y;
   const drag = async (from, to) => { const b = await dual.boundingBox(), was = await chips(); await p.mouse.move(b.x + from(b.width), b.y + 13); await p.mouse.down(); await p.mouse.move(b.x + b.width * to, b.y + 13, { steps: 5 }); await p.mouse.up(); await changed(was); return chips(); };
   const low = await drag(() => 9, 0.4); ck('the page holds still while a filter is applied', Math.abs((await dual.boundingBox()).y - top0) < 3, top0 + ' -> ' + (await dual.boundingBox()).y); const both = await drag(w => w - 9, 0.7);
-  ck('both slider handles work', /from/.test(low) && / to /.test(both), low + ' | ' + both); await p.click('#clearFilters');
+  ck('both slider handles work', /from/.test(low) && / to /.test(both), low + ' | ' + both); await p.keyboard.press('Escape'); ck('Escape closes the filter', await p.$eval('#pop', e => e.classList.contains('hidden'))); await p.click('#clearFilters');
 
   // ── Phase 4d: a file big enough for the background worker ──
   curr = 'worker'; await p.evaluate(() => { const o = ['Date,Mandi,Bags']; for (let i = 0; i < 120000; i++) o.push('0' + (i % 9 + 1) + '/0' + (i % 6 + 1) + '/2024,' + ['Khanna', 'Samrala', 'Doraha'][i % 3] + ',' + (i * 7919 % 997)); const dt = new DataTransfer(); dt.items.add(new File([o.join('\n')], 'big.csv')); const f = document.getElementById('fileInput'); f.files = dt.files; f.dispatchEvent(new Event('change', { bubbles: true })); });
@@ -183,18 +185,27 @@ server.listen(0, async () => {
   await p.waitForTimeout(3500); ck('of two files picked quickly, the second stays', /small-second/.test(await p.$eval('#metabar', e => e.innerText)), await p.$eval('#metabar', e => e.innerText));
   await ingest(CSV);
   curr = 'focus'; const lost = []; const press = async (sel, key) => { await p.focus(sel); await p.keyboard.press(key || 'Enter'); await p.waitForTimeout(150); if (await p.evaluate(() => document.activeElement === document.body)) lost.push(sel); };
-  for (const q of ['#numFmtSeg [data-fmt="intl"]', '#pgNext', '#pgLast', '#catFilterBody [data-do="none"]', '#catFilterBody .only', '#chips .fchip button']) await press(q);
+  for (const q of ['#numFmtSeg [data-fmt="intl"]', '#pgNext', '#pgLast']) await press(q); await openPill('Mandi'); for (const q of ['#catFilterBody [data-do="none"]', '#catFilterBody .only', '#pills .x', '#topBody button']) await press(q);
   ck('keyboard focus is never dropped', lost.length === 0, lost.join(', '));
 
   // ── Phase 5: dark mode ──
+  curr = 'pop-up'; const at = name => p.$$eval('#pills .b', (l, n) => { const r = l.find(e => e.dataset.col === n).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, name), press2 = async xy => { await p.mouse.move(xy[0], xy[1]); await p.mouse.down(); await p.waitForTimeout(90); await p.mouse.up(); await p.waitForTimeout(200); }, inside = () => p.evaluate(() => document.getElementById('pop').contains(document.activeElement));
+  await p.click('#clearFilters').catch(() => {}); await openPill('Mandi'); await p.keyboard.press('Escape'); const in1 = []; for (const n of ['Amount', 'Date', 'Commodity']) { await openPill(n); in1.push(await inside()); await p.keyboard.press('Escape'); } await p.focus('#addFilter'); await p.keyboard.press('Enter'); await p.waitForTimeout(80); await p.keyboard.press('Enter'); await p.waitForTimeout(80); in1.push(await inside()); await p.keyboard.press('Escape'); ck('the keyboard goes into every filter that opens', in1.every(Boolean), in1.join());
+  for (const n of ['Mandi', 'Commodity']) { await openPill(n); await p.click('#catFilterBody .only'); await p.waitForTimeout(80); await p.keyboard.press('Escape'); } await p.focus('#pills .x[data-col="Commodity"]'); await p.keyboard.press('Enter'); await p.waitForTimeout(120); const after = await p.evaluate(() => [document.activeElement.className, document.activeElement.dataset.col, document.querySelectorAll('#pills .on').length].join()); ck('after a cross the keyboard is on that column, not on the next cross', after === 'b,Commodity,1', after); await p.click('#clearFilters');
+  await openPill('Amount'); await p.fill('#numFilterBody input', '400000'); await press2(await at('Mandi')); ck('a value typed and left with a click counts, and so does the click', /Amount/.test(await chips()) && (await p.$eval('#popTitle', e => e.textContent)) === 'Mandi', await chips()); await p.keyboard.press('Escape');
+  await openPill('Amount'); await p.fill('#numFilterBody input', '500000'); const clr = await p.$eval('#clearFilters', e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await press2(clr); ck('Clear all is not undone by a value typed just before', (await chips()) === '', await chips());
+  await p.setViewportSize({ width: 1280, height: 420 }); await openPill('Date'); const room = await p.$eval('#pop', e => window.innerHeight - e.getBoundingClientRect().bottom); ck('a filter fits a low window', room >= 0, room); await p.keyboard.press('Escape'); await p.setViewportSize({ width: 1240, height: 1300 });
+  await ingest('A,V\nx,-9999900000\ny,5\n'); const spill = await p.$eval('#statgrid .lead .v', e => e.scrollWidth - e.clientWidth); ck('a long figure stays in its place', spill <= 0, spill); await ingest(CSV);
   curr = 'dark'; await p.click('#themeToggle'); await p.waitForTimeout(450);
   const bg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const sum = (bg.match(/\d+/g) || [255, 255, 255]).reduce((a, x) => a + +x, 0);
   ck('dark: body dark + charts re-render', sum < 160 && (await cw('mainChart')) > 0);
-  await p.click('#maSeg [data-ma="7"]'); await p.waitForTimeout(150);
-  const faint = await p.evaluate(() => { const lum = h => { const n = parseInt(h.slice(1), 16), f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(n >> 16) + 0.7152 * f(n >> 8 & 255) + 0.0722 * f(n & 255); }, bg = lum(getComputedStyle(document.documentElement).getPropertyValue('--surface').trim()), m = window.Chart.getChart('mainChart').config, t = window.Chart.getChart('topChart').config; return [m.data.datasets[1].borderColor, m.options.plugins.legend.labels.color, t.options.scales.y.ticks.color].map(c => (Math.max(lum(c), bg) + 0.05) / (Math.min(lum(c), bg) + 0.05)).filter(r => r < 4.5).length; });
+  await p.selectOption('#cMa', '7'); await p.waitForTimeout(150);
+  const faint = await p.evaluate(() => { const lum = h => { const n = parseInt(h.slice(1), 16), f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(n >> 16) + 0.7152 * f(n >> 8 & 255) + 0.0722 * f(n & 255); }, v = (e, n) => lum(getComputedStyle(e).getPropertyValue(n).trim()), panel = v(document.getElementById('hero'), '--surface'), page = v(document.documentElement, '--paper'), m = window.Chart.getChart('mainChart').config, t = window.Chart.getChart('distChart').config, tip = m.options.plugins.tooltip; return [[m.data.datasets[0].borderColor, panel], [m.data.datasets[1].borderColor, panel], [m.options.plugins.legend.labels.color, panel], [m.options.scales.x.ticks.color, panel], [t.options.scales.y.ticks.color, page], [tip.bodyColor, lum(tip.backgroundColor)]].map(([c, bg]) => (Math.max(lum(c), bg) + 0.05) / (Math.min(lum(c), bg) + 0.05)).filter(r => r < 4.5).length; });
   ck('dark: trend line, legend and labels are readable (4.5:1)', faint === 0, faint + ' too faint');
-  await p.click('#themeToggle'); await p.waitForTimeout(300);
+  // every text on the page against what is really behind it, in both themes and with each panel open
+  const pale = () => p.evaluate(() => { const P = s => { const m = s.match(/[\d.]+/g).map(Number); return m.length < 4 ? [...m, 1] : m; }, L = c => { const f = c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; }, back = e => { const st = []; for (; e; e = e.parentElement) { const c = P(getComputedStyle(e).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] === 1) break; } } let o = [255, 255, 255]; st.reverse().forEach(c => { o = o.map((v, i) => v + (c[i] - v) * c[3]); }); return o; }, out = {}; document.querySelectorAll('body *').forEach(e => { if (![...e.childNodes].some(t => t.nodeType === 3 && t.textContent.trim()) || !e.offsetParent || e.closest('.sr-only, script, option, [disabled]')) return; const a = L(P(getComputedStyle(e).color)), b = L(back(e)), k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); if (k < 4.5) out[e.tagName + '.' + e.className] = k.toFixed(2) + ' ' + e.textContent.trim().slice(0, 20); }); return JSON.stringify(out); });
+  for (const theme of ['dark', 'light']) { for (const t of ['stats', 'decompose', 'cluster', 'sql']) { await p.click('#tab-' + t); await p.waitForTimeout(120); if (t === 'stats') await openPill('Mandi'); const weak = await pale(); ck(theme + ', ' + t + ': all text is readable (4.5:1)', weak === '{}', weak); await p.keyboard.press('Escape'); } await p.click('#themeToggle'); await p.waitForTimeout(250); }
 
   // ── Phase 6: adversarial ──
   for (const name of Object.keys(ADV)) {
@@ -208,12 +219,14 @@ server.listen(0, async () => {
 
   // ── Phase 7: report and phone ──
   curr = 'report'; await ingest(CSV); await p.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); await p.waitForTimeout(150);
-  const rep = await p.evaluate(() => ({ w: Math.max(...[...document.querySelectorAll('#dash .card')].map(e => e.getBoundingClientRect().right - document.querySelector('main').getBoundingClientRect().left)), rail: getComputedStyle(document.getElementById('rail')).display }));
-  ck('report fits the page and drops the controls', rep.w <= 701 && rep.rail === 'none', JSON.stringify(rep)); await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  const rep = await p.evaluate(() => ({ w: Math.max(...[...document.querySelectorAll('#hero, #sec-insights > div, #sec-breakdown > div, #sec-stats, #sec-decompose, .pivot-wrap')].map(e => e.getBoundingClientRect().right - document.querySelector('main').getBoundingClientRect().left)), bar: getComputedStyle(document.getElementById('filterBar')).display === 'none' || getComputedStyle(document.querySelector('.top')).display === 'none', panel: getComputedStyle(document.getElementById('hero')).backgroundColor, title: document.getElementById('mainTitle').getBoundingClientRect().width, pieces: [...document.querySelectorAll('#dcPanels canvas')].every(c => c.clientWidth > 300 && window.Chart.getChart(c)) }));
+  ck('report fits the page and drops the controls', rep.w <= 701 && rep.bar, JSON.stringify(rep)); ck('report prints on white, with its title and the decomposition', rep.panel === 'rgb(255, 255, 255)' && rep.title > 100 && rep.pieces, JSON.stringify(rep)); await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   curr = 'phone'; await ingest('Date,' + 'Averylongcolumnname'.repeat(10) + ',Mandi\n01/01/2024,5,a\n02/01/2024,6,b\n09/02/2024,6,b\n'); for (const w of [360, 390, 768, 1280]) { await p.setViewportSize({ width: w, height: 800 }); await p.waitForTimeout(250); const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ck('no sideways scroll at ' + w + 'px', over <= 0, over + 'px'); }
+  await p.setViewportSize({ width: 390, height: 800 }); await ingest(CSV); await openPill('Commodity'); const sheet = await p.$eval('#pop', e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(window.innerWidth - r.right), Math.round(window.innerHeight - r.bottom)]; }); ck('on a phone a filter is a sheet along the bottom', JSON.stringify(sheet) === '[0,0,0]', JSON.stringify(sheet)); { const b = await p.$eval('#resetBtn', e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await p.mouse.click(b[0], b[1]); await p.waitForTimeout(150); ck('a tap beside the sheet only closes it', await p.evaluate(() => document.getElementById('pop').classList.contains('hidden') && !document.getElementById('dash').classList.contains('hidden'))); }
+  await p.evaluate(() => window.scrollTo({ top: 2500, behavior: 'instant' })); await p.waitForTimeout(100); ck('and the filters stay in view', Math.abs(await p.$eval('#filterBar', e => e.getBoundingClientRect().top)) < 2);
 
   curr = 'sql-swap'; await p.setViewportSize({ width: 1240, height: 1300 }); await p.reload({ waitUntil: 'load' }); await ingest('a\n1\n2\n3\n');
-  await p.evaluate(() => { const reg = new MutationObserver(() => { if (/Loading/.test(document.getElementById('sqlStatus').textContent)) { reg.disconnect(); setTimeout(() => { document.getElementById('pasteArea').value = 'b\n10\n20\n'; document.getElementById('pasteRead').click(); }, 100); } }); reg.observe(document.getElementById('sqlStatus'), { childList: true, subtree: true }); document.getElementById('sqlEnable').click(); });
+  await p.evaluate(() => { const reg = new MutationObserver(() => { if (/Loading/.test(document.getElementById('sqlStatus').textContent)) { reg.disconnect(); setTimeout(() => { document.getElementById('pasteArea').value = 'b\n10\n20\n'; document.getElementById('pasteRead').click(); }, 100); } }); reg.observe(document.getElementById('sqlStatus'), { childList: true, subtree: true }); document.getElementById('tab-sql').click(); document.getElementById('sqlEnable').click(); });
   await p.waitForSelector('#sqlResult table tbody tr', { timeout: 150000 }); await p.waitForTimeout(300);
   await got('a file opened while SQL starts is the one SQL answers from', 'SELECT sum(b)::INT FROM data', [['30']]);
 

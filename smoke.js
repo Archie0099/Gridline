@@ -68,6 +68,8 @@ const errors = [];
 const { window } = open(errors);
 const doc = window.document;
 const fire = (el, type) => el.dispatchEvent(new el.ownerDocument.defaultView.Event(type, { bubbles: true }));
+// the lists behind "by month" and "by Mandi": pick a column, and for a date the step
+const axis = (sel, col, gran) => { const o = [].find.call(sel.options, o => o.getAttribute('data-col') === col && o.getAttribute('data-gran') === (gran || null)); if (!o) throw new Error('no such choice: ' + col + ' ' + gran); sel.value = o.value; fire(sel, 'change'); };
 
 setTimeout(() => {
   try {
@@ -79,7 +81,7 @@ setTimeout(() => {
 
     ok('no runtime errors during ingest/render', errors.length === 0, errors.join(' | '));
     ok('dash shown after load', !doc.getElementById('dash').classList.contains('hidden'));
-    ok('stat cards rendered', doc.querySelectorAll('#statgrid .stat-card').length >= 4, doc.querySelectorAll('#statgrid .stat-card').length);
+    ok('stat cards rendered', doc.querySelectorAll('#statgrid .fig').length >= 4, doc.querySelectorAll('#statgrid .fig').length);
     ok('number format toggle present', !!doc.getElementById('numFmtSeg'));
     ok('columns table has 6 headers incl Filled and Unreadable', doc.querySelectorAll('#typesTable thead th').length === 6, doc.querySelectorAll('#typesTable thead th').length);
     ok('columns table has 6 column rows', doc.querySelectorAll('#typesTable tbody tr').length === 6, doc.querySelectorAll('#typesTable tbody tr').length);
@@ -95,14 +97,14 @@ setTimeout(() => {
     ok('no errors after colDim change', errors.length === 0, errors.join(' | '));
     ok('cross-tab header has 7 cols', doc.querySelectorAll('#pivotTable thead th').length === 7, doc.querySelectorAll('#pivotTable thead th').length);
 
-    // row dim -> categorical (Mandi): gran wrapper hides
-    const pvRow = doc.getElementById('pvRow'); pvRow.value = 'Mandi'; fire(pvRow, 'change');
+    // row dim -> categorical (Mandi): no step to choose
+    const pvRow = doc.getElementById('pvRow'); axis(pvRow, 'Mandi');
     ok('no errors after rowDim change', errors.length === 0, errors.join(' | '));
-    ok('gran wrapper hidden for categorical rows', doc.getElementById('pvRowGranWrap').classList.contains('hidden'));
+    ok('steps are offered for dates only', !pvRow.selectedOptions[0].hasAttribute('data-gran') && [].some.call(pvRow.options, o => o.getAttribute('data-gran') === 'fy'));
     ok('pivot now 5 Mandi rows + grand', doc.querySelectorAll('#pivotTable tbody tr').length === 6, doc.querySelectorAll('#pivotTable tbody tr').length);
 
     // aggregate -> average
-    fire(doc.getElementById('pvAggSeg').querySelector('[data-agg="average"]'), 'click');
+    doc.getElementById('pvAgg').value = 'average'; fire(doc.getElementById('pvAgg'), 'change');
     ok('no errors after agg=average', errors.length === 0, errors.join(' | '));
 
     // pivot CSV export (URL stubbed) - must not throw
@@ -111,7 +113,7 @@ setTimeout(() => {
 
     // ---- trend overlay (X is date) ----
     ok('MA field visible (date X)', !doc.getElementById('maField').classList.contains('hidden'));
-    fire(doc.getElementById('maSeg').querySelector('[data-ma="7"]'), 'click');
+    doc.getElementById('cMa').value = '7'; fire(doc.getElementById('cMa'), 'change');
     ok('no errors after MA toggle', errors.length === 0, errors.join(' | '));
     ok('chart now has 2 datasets (series + MA)', StubChart.last.data.datasets.length === 2, StubChart.last.data.datasets.length);
 
@@ -126,7 +128,8 @@ setTimeout(() => {
     ok('no errors after number-format switch', errors.length === 0, errors.join(' | '));
 
     // ---- date range filter ----
-    ok('date filter group visible', !doc.getElementById('dateFilterGroup').classList.contains('hidden'));
+    fire([].find.call(doc.querySelectorAll('#pills .b'), b => b.getAttribute('data-col') === 'Date'), 'click');
+    ok('the date filter opens from its button', !doc.getElementById('pop').classList.contains('hidden') && !doc.getElementById('dateFilterBody').classList.contains('hidden'));
     ok('two date inputs', doc.querySelectorAll('#dateFilterBody input[type=date]').length === 2, doc.querySelectorAll('#dateFilterBody input[type=date]').length);
 
     regressions().then(() => {
@@ -156,7 +159,12 @@ async function page(csvText) {
       const input = $('#fileInput'), f = new w.File([bytes], name); Object.defineProperty(input, 'files', { value: [f], configurable: true }); fire(input, 'change'); await wait(150);
     },
     download: q => new Promise(done => { saved.length = 0; p.click(q); const r = new w.FileReader(); r.onload = () => done(Buffer.from(r.result).toString('utf8').replace('\uFEFF', '')); r.readAsArrayBuffer(saved[0]); }),
-    rows: () => +(p.text('#metabar').match(/([\d,]+) after filters/) || p.text('#metabar').match(/([\d,]+) rows?/) || [0, 'NaN'])[1].replace(/,/g, ''),
+    axis: (q, col, gran) => axis($(q), col, gran),
+    open: name => { // a column's filter, through "+ Filter" when it has no button yet
+      const at = () => p.all('#pills .b').find(b => b.getAttribute('data-col') === name);
+      if (at()) { if (at().getAttribute('aria-expanded') !== 'true') p.click(at()); } else { p.click('#addFilter'); p.click(p.all('#addFilterBody [data-add]').find(b => b.textContent === name)); }
+    },
+    rows: () => +(p.text('#shown').match(/^([\d,]+)/) || [0, 'NaN'])[1].replace(/,/g, ''),
     types: () => p.all('#typesTable tbody tr').map(r => r.children[0].textContent)
   };
   if (csvText) p.paste(csvText);
@@ -175,29 +183,29 @@ async function regressions() {
   p = await page('Shop,Kind,Amt\nS1,Total,5\nS1,Other,7\nS2,Total,1\nS2,Other,2\n'); p.set('#pvCol', 'Kind');
   same('pivot export survives a category called Total', (await p.download('#dlPivot')).trim().split('\r\n')[1], 'S1,7,5,12');
 
-  p = await page(csv); p.set('#cX', 'Mandi');
+  p = await page(csv); p.axis('#cX', 'Mandi');
   same('trend and forecast controls hide for a category', [p.hidden('#maField'), p.hidden('#fcField')], [true, true]);
-  p.set('#cX', 'Date'); p.set('#cSplit', 'Mandi'); p.set('#cX', 'Mandi'); p.set('#cX', 'Date');
+  p.axis('#cX', 'Date', 'auto'); p.set('#cSplit', 'Mandi'); p.axis('#cX', 'Mandi'); p.axis('#cX', 'Date', 'auto');
   same('and come back when the split goes away', [p.hidden('#maField'), p.hidden('#fcField')], [false, false]);
 
   p = await page('K,V,Note\n' + Array.from({ length: 100 }, (_, i) => (i < 10 ? 'x' : 'y') + ',' + i + ',' + (i < 10 ? 'n' : '')).join('\n'));
-  p.click(p.all('#catFilterBody input[type=checkbox]').find(e => /y/.test(e.closest('label').textContent)));
+  p.open('K'); p.click(p.all('#catFilterBody input[type=checkbox]').find(e => /y/.test(e.closest('label').textContent)));
   same('filtering down to complete rows', p.rows(), 10);
   ok('removes the blank-cells warning', !/Note.*blank/.test(p.text('#insightsBody')), p.text('#insightsBody'));
 
   p = await page('K,V\nA,200\nB,-100\nC,5\nA,1\n');
   ok('no share above 100% when some values are negative', !/makes up (1\d\d|[2-9]\d\d)/.test(p.text('#insightsBody')), p.text('#insightsBody'));
 
-  p = await page(csv); const chosen = p.all('#catFilterBody input[type=checkbox]'); chosen.slice(1).forEach(e => p.click(e)); const one = p.rows();
-  p.set('#fCatCol', 'Commodity');
+  p = await page(csv); p.open('Mandi'); const chosen = p.all('#catFilterBody input[type=checkbox]'); chosen.slice(1).forEach(e => p.click(e)); const one = p.rows();
+  p.open('Commodity');
   ok('looking at another column keeps the first filter', one < 200 && p.rows() === one, one + ' -> ' + p.rows());
 
   p = await page(csv);
-  p.set('#focusMetricSel', 'Rate_per_Qtl');
+  p.set('#cY', 'Rate_per_Qtl');
   ok('a rate is averaged in the key figures, not added up', !/total/i.test(p.text('#statgrid')) && /average/i.test(p.text('#statgrid')), p.text('#statgrid'));
 
   StubChart.all = []; p = await page('D,Mandi,Rate\n01/01/2024,A,2500\n02/01/2024,B,2400\n03/01/2024,A,2600\n04/01/2024,B,2300\n');
-  p.set('#cSplit', 'Mandi'); p.click('#aggSeg [data-agg="average"]'); StubChart.all = []; p.click('#typeSeg [data-type="bar"]');
+  p.set('#cSplit', 'Mandi'); p.set('#cAgg', 'average'); StubChart.all = []; p.click('#typeSeg [data-type="bar"]');
   ok('averages are not stacked on each other', !StubChart.all[0].options.scales.y.stacked);
 
   p = await page('height,weight\n150,50\n160,60\n170,72\n180,80\n');
@@ -206,7 +214,7 @@ async function regressions() {
   p = await page(csv); const drop = new p.w.Event('drop', { bubbles: true, cancelable: true }); drop.dataTransfer = { types: ['Files'], files: [] }; p.$('#dash').dispatchEvent(drop);
   ok('dropping a file on the open dashboard does not navigate away', drop.defaultPrevented);
 
-  p = await page('K,V\n__proto__,1\nb,2\nb,3\n'); p.click(p.all('#catFilterBody input[type=checkbox]').find(e => /__proto__/.test(e.closest('label').textContent)));
+  p = await page('K,V\n__proto__,1\nb,2\nb,3\n'); p.open('K'); p.click(p.all('#catFilterBody input[type=checkbox]').find(e => /__proto__/.test(e.closest('label').textContent)));
   same('a value called __proto__ can be filtered out', p.rows(), 2);
 
   p = await page('Date,V\n' + Array.from({ length: 200000 }, (_, i) => '0' + (i % 9 + 1) + '/01/2024,' + i % 97).join('\n'));
@@ -228,45 +236,45 @@ async function regressions() {
 
   console.log('\n== filters, types, changes ==');
   p = await page(csv);
-  p.click('#catFilterBody .only'); const khanna = p.rows(); p.set('#fCatCol', 'Commodity'); p.click('#catFilterBody .only');
-  ok('two filters narrow further', p.rows() < khanna && p.all('#chips .fchip').length === 2, p.text('#chips'));
-  p.click('#chips .fchip button'); same('a chip removes just its own filter', p.all('#chips .fchip').length, 1);
-  p.click('#chips .linkbtn'); same('clear all', [p.rows(), p.hidden('#chips')], [200, true]);
-  StubChart.all = []; p.set('#topCol', 'Commodity'); const top = StubChart.all.pop(); top.options.onClick({}, [{ index: 0 }]); await wait(20);
-  ok('clicking a bar filters to it', /Commodity/.test(p.text('#chips')) && p.rows() < 200, p.text('#chips'));
+  p.open('Mandi'); p.click('#catFilterBody .only'); const khanna = p.rows(); p.open('Commodity'); p.click('#catFilterBody .only');
+  ok('two filters narrow further', p.rows() < khanna && p.all('#pills .pill.on').length === 2, p.text('#pills'));
+  p.click('#pills .x'); same('the cross removes just its own filter', p.all('#pills .pill.on').length, 1);
+  p.click('#clearFilters'); same('clear all', [p.rows(), p.hidden('#clearFilters'), p.all('#pills .pill.on').length], [200, true, 0]);
+  p.set('#topCol', 'Commodity'); p.click('#topBody button');
+  ok('clicking a bar filters to it', /Commodity/.test(p.text('#pills .pill.on')) && p.rows() < 200, p.text('#pills'));
   p.click('#clearFilters'); p.set('#typesTable select[data-col="Bags"]', 'categorical');
   ok('a column can be read as text instead', /2 numeric . 1 date . 3 text/.test(p.text('#metabar')) && !p.all('#cY option').some(o => o.value === 'Bags'), p.text('#metabar'));
   ok('what changed explains the difference', /Amount (rose|fell) by/.test(p.text('#changesBody')) && p.all('#changesBody .chg').length > 0, p.text('#changesBody'));
-  p.click('#fcSeg [data-fc="6"]'); ok('forecast reports how it did on the past', /hidden and forecast/.test(p.text('#fcAccuracy')), p.text('#fcAccuracy'));
+  p.set('#cFc', '6'); ok('forecast reports how it did on the past', /hidden and forecast/.test(p.text('#fcAccuracy')), p.text('#fcAccuracy'));
   p.w.dispatchEvent(new p.w.Event('beforeprint')); ok('report layout on', p.d.body.classList.contains('printing') && /200 rows/.test(p.text('#printHead')));
   p.w.dispatchEvent(new p.w.Event('afterprint')); ok('and off again', !p.d.body.classList.contains('printing'));
   console.log('\n== figures and labels line up ==');
   const daily = (from, n, f) => 'Date,Amount\n' + Array.from({ length: n }, (_, i) => { const d = new Date(from[0], from[1], from[2] + i); return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear() + ',' + f(d); }).join('\n');
   const configs = () => StubChart.all, mainCfg = () => StubChart.all.filter(c => (c.data.datasets[0] || {}).segment !== undefined || (c.options.interaction && c.options.onClick)).pop();
   StubChart.all = []; p = await page(daily([2024, 0, 20], 300, d => d.getMonth() === 5 ? 3000 : 1000 + d.getDate() * 5)); // 20 Jan to 14 Nov: both ends cut off, June is odd
-  p.set('#cGran', 'month'); p.click('#fcSeg [data-fc="3"]'); let cfg = mainCfg(), fc = cfg.data.datasets.find(x => x.label === 'Forecast');
+  p.axis('#cX', 'Date', 'month'); p.set('#cFc', '3'); let cfg = mainCfg(), fc = cfg.data.datasets.find(x => x.label === 'Forecast');
   same('the forecast leaves from the last full month', [cfg.data.labels[fc.data.findIndex(v => v !== null)], cfg.data.labels.length], ['Oct \u201924', 14]);
   same('the odd month is the one marked', cfg.data.labels.filter((_, i) => cfg.data.datasets[0].pointRadius({ dataIndex: i }) === 5), ['Jun \u201924']);
   same('cut-off months are named', /Jan .24 and Nov .24 are incomplete/.test(p.text('#mainSub')), true);
-  ok('insights name the right week or month', /Highest \w+: \d* ?Jun .24/.test(p.text('#insightsBody')), p.text('#insightsBody'));
-  StubChart.all = []; p = await page(daily([2023, 0, 20], 700, d => 1000 + d.getMonth())); p.set('#cGran', 'month'); StubChart.all = []; p.set('#dcPeriod', p.$('#dcPeriod').options[0].value);
+  ok('insights name the right week or month', /The week of \d+ Jun .24 was the highest/.test(p.text('#insightsBody')), p.text('#insightsBody'));
+  StubChart.all = []; p = await page(daily([2023, 0, 20], 700, d => 1000 + d.getMonth())); p.click('#tab-decompose'); StubChart.all = []; p.set('#dcPeriod', p.$('#dcPeriod').options[0].value);
   same('decomposition starts at the first full period', configs().filter(c => c.options.scales.y.afterFit).map(c => c.data.labels[0]).slice(0, 1), ['23 Jan \u201923']);
   p = await page('Month,Sales\n' + Array.from({ length: 24 }, (_, i) => 'Q'.slice(1) + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][i % 12] + '-' + (23 + Math.floor(i / 12)) + ',' + (i === 11 ? 50 : 100 + i)).join('\n'));
-  ok('a year ago is twelve months ago', /vs Dec .23/.test(p.text('#statgrid')) && /\+146\.0%/.test(p.text('#statgrid')), p.text('#statgrid'));
-  p = await page('Month,Net\nJan-24,-80\nFeb-24,-100\nMar-24,-50\n'); ok('from -100 to -50 is a rise of 50%', /\+50\.0%/.test(p.text('#statgrid')), p.text('#statgrid'));
-  p = await page('Date,Bags,Rate,Amount\n' + Array.from({ length: 20 }, (_, i) => (i + 1) + '/01/2024,' + (i === 4 ? '' : 100 + i) + ',' + (2000 + i * 10) + ',' + (i === 9 ? '' : (100 + i) * (2000 + i * 10) / 2)).join('\n')); p.set('#focusMetricSel', 'Rate');
+  ok('a year ago is twelve months ago', /vs Dec .23/.test(p.text('#statgrid')) && /\u25b2 146\.0%/.test(p.text('#statgrid')), p.text('#statgrid'));
+  p = await page('Month,Net\nJan-24,-80\nFeb-24,-100\nMar-24,-50\n'); ok('from -100 to -50 is a rise of 50%', /\u25b2 50\.0%/.test(p.text('#statgrid')), p.text('#statgrid'));
+  p = await page('Date,Bags,Rate,Amount\n' + Array.from({ length: 20 }, (_, i) => (i + 1) + '/01/2024,' + (i === 4 ? '' : 100 + i) + ',' + (2000 + i * 10) + ',' + (i === 9 ? '' : (100 + i) * (2000 + i * 10) / 2)).join('\n')); p.set('#cY', 'Rate');
   (() => { let a = 0, b = 0; for (let i = 0; i < 20; i++) if (i !== 4 && i !== 9) { a += (100 + i) * (2000 + i * 10); b += 100 + i; } ok('the average rate is weighted, in the right unit, from complete rows', p.text('#statgrid').includes(Math.round(a / b).toLocaleString('en-US')), p.text('#statgrid') + ' want ' + a / b); })();
-  p = await page('Date,In,Out,Balance\n6/1/2024,,5,405\n6/1/2024,10,,410\n4/1/2024,,70,400\n3/1/2024,90,,470\n2/1/2024,,120,380\n1/1/2024,500,,500\n'); p.set('#focusMetricSel', 'Balance');
+  p = await page('Date,In,Out,Balance\n6/1/2024,,5,405\n6/1/2024,10,,410\n4/1/2024,,70,400\n3/1/2024,90,,470\n2/1/2024,,120,380\n1/1/2024,500,,500\n'); p.set('#cY', 'Balance');
   ok('a statement with the newest entry first shows its newest balance', /Latest Balance405/.test(p.text('#statgrid')), p.text('#statgrid'));
   p.set('#typesTable select[data-col="Balance"]', 'sum'); ok('and the reading can be overruled', /Total Balance2,565/.test(p.text('#statgrid')), p.text('#statgrid'));
-  p = await page('When,V\n04/01/2024 09:00,1\n05/01/2024 18:30,2\n06/01/2024 07:00,3\n'); const box = p.all('#dateFilterBody input[type=date]'); box[1].value = '2024-01-05'; fire(box[1], 'change');
+  p = await page('When,V\n04/01/2024 09:00,1\n05/01/2024 18:30,2\n06/01/2024 07:00,3\n'); p.open('When'); const box = p.all('#dateFilterBody input[type=date]'); box[1].value = '2024-01-05'; fire(box[1], 'change');
   same('a date filter includes the whole last day', p.rows(), 2);
   StubChart.all = []; p = await page('V,K\n' + [1, 5, 10, 10, 12, 19, 20, 21, 29, 30, 31, 44, 50, 58].map(v => v + ',a').join('\n')); cfg = StubChart.all.find(c => c.data.datasets[0].categoryPercentage); const at = cfg.data.datasets[0].data.findIndex(v => v > 1);
   cfg.options.onClick({}, [{ index: at }]); await wait(20); same('clicking a histogram bar keeps exactly its rows', p.rows(), cfg.data.datasets[0].data[at]);
-  p = await page(csv); p.click('#catFilterBody .only'); const some = p.rows(); same('the row export follows the filter', (await p.download('#dlCsv')).trim().split('\r\n').length - 1, some);
+  p = await page(csv); p.open('Mandi'); p.click('#catFilterBody .only'); const some = p.rows(); same('the row export follows the filter', (await p.download('#dlCsv')).trim().split('\r\n').length - 1, some);
   p = await page('a,b,c\n1,9,4\n2,7,1\n3,8,5\n4,3,2\n5,4,9\n'); ok('five rows are too few to claim a relationship', !/move (together|in opposite)/.test(p.text('#insightsBody')), p.text('#insightsBody'));
   const jumpy = [25,29,158,131,79,19,26,24,43,105,26,37,24,38,308,223,134,28,9,10,65,118,35,37,26,43,71,292,111,23,31,27,84,109,23,25,21,14,310,397,61,31,28,27,61,142,26,30,21,18,168,153,43,30,30,26,89,182,19,18];
-  p = await page('Month,V\n' + jumpy.map((v, i) => '01/' + (i % 12 + 1) + '/' + (2019 + Math.floor(i / 12)) + ',' + v).join('\n')); p.click('#fcSeg [data-fc="6"]');
+  p = await page('Month,V\n' + jumpy.map((v, i) => '01/' + (i % 12 + 1) + '/' + (2019 + Math.floor(i / 12)) + ',' + v).join('\n')); p.set('#cFc', '6');
   ok('a forecast that misses by a lot is not called reliable', /still misses by a lot/.test(p.text('#fcAccuracy')), p.text('#fcAccuracy'));
   p = await page('Date,V\n01/01/2024,5\n,6\n02/01/2024,7\n'); ok('rows without a date are mentioned', /1 row without a date/.test(p.text('#mainSub')), p.text('#mainSub'));
 
@@ -298,8 +306,39 @@ async function regressions() {
   p = await page('Party,<b>Bags</b>\nGarg,100\nGill,250\nSidhu,75\nGrand Total,500\n'); same('a grand total that does not match is mentioned', [p.rows(), /own total for <b>Bags<\/b> is 500, but its rows add up to 425/.test(p.text('#readNotes'))], [3, true]);
   p = await page('Date,Mandi,Bags\n01/04/2024,Khanna,5\n02/04/2024,Doraha,6\nDate,Mandi,Bags\n01/04/2024,Khanna,5\n02/04/2024,Doraha,6\n'); ok('a report pasted twice is pointed out', p.rows() === 4 && /2 rows below it are copies of earlier rows/.test(p.text('#readNotes')), p.text('#readNotes'));
 
+  console.log('\n== title, filter bar, tabs ==');
+  p = await page(csv); const word = q => p.$(q).selectedOptions[0].textContent, lead = () => p.text('#statgrid .fig dt');
+  same('the title reads as a sentence', [word('#cAgg'), word('#cY'), word('#cX'), word('#cSplit'), p.text('#mainTitle')], ['Total', 'Amount', 'week', 'nothing', 'Total Amount by week']);
+  p.set('#cY', 'Bags'); const bags = lead(); p.set('#cAgg', 'count'); same('the figures follow the title', [bags, lead(), p.hidden('#cY')], ['Total Bags', 'Rows', true]);
+  ok('and so does what changed', /^Rows (rose|fell)/.test(p.text('#changesBody')), p.text('#changesBody'));
+  p.set('#cAgg', 'average'); same('an average leads with the average', lead(), 'Average Bags');
+  p.axis('#cX', 'Bags'); same('two measures: one against the other', [p.text('#byWord'), p.hidden('#cAgg'), p.hidden('#splitField')], ['against', true, true]);
+  p = await page(csv); same('no filter is open at first', [p.hidden('#pop'), p.all('#pills .pill.on').length], [true, 0]);
+  p.click('#addFilter'); ok('+ Filter lists the columns without a button', p.all('#addFilterBody [data-add]').map(b => b.textContent).join() === 'Bags,Rate_per_Qtl', p.text('#addFilterBody'));
+  p.click('#addFilterBody [data-add]'); same('choosing one opens it', [p.text('#popTitle'), p.hidden('#numFilterBody'), p.all('#pills .b').some(b => b.getAttribute('data-col') === 'Bags')], ['Bags', false, true]);
+  p.d.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); same('Escape closes it and gives the keyboard back to its button', [p.hidden('#pop'), p.d.activeElement.getAttribute('data-col')], [true, 'Bags']);
+  p.open('Date'); p.click(p.all('#dateFilterBody .opt').find(b => /2026/.test(b.textContent)) || p.all('#dateFilterBody .opt')[1]); ok('a quick range filters', p.rows() < 200 && p.all('#pills .pill.on').length === 1, p.text('#pills')); p.click(p.all('#dateFilterBody .opt')[0]); same('and All dates clears it', p.rows(), 200);
+  p.set('#cSplit', 'Commodity'); const tints = () => { const o = {}; StubChart.all.filter(c => c.data.datasets.some(s => s.key) && c.data.datasets.length > 1).pop().data.datasets.forEach(s => { o[s.label] = s.key; }); return o; }, before = tints(); p.open('Commodity'); p.click(p.all('#catFilterBody input[type=checkbox]')[0]); const after = tints();
+  ok('a filter does not repaint the series that stay', Object.keys(after).length === Object.keys(before).length - 1 && Object.keys(after).every(k => after[k] === before[k]) && new Set(Object.values(before)).size === Object.keys(before).length, JSON.stringify([before, after]));
+  same('one analysis panel shows at a time', ['stats', 'decompose', 'cluster', 'sql'].map(t => p.hidden('#sec-' + t)), [false, true, true, true]); p.$('#tab-stats').focus(); p.$('#tab-stats').dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  same('the arrow keys move between them', [p.d.activeElement.id, p.hidden('#sec-stats'), p.hidden('#sec-decompose'), p.$('#tab-decompose').getAttribute('aria-selected')], ['tab-decompose', true, false, 'true']);
+  p = await page('Ordered,Shipped,V\n01/01/2024,05/01/2024,1\n02/02/2024,09/02/2024,2\n03/03/2024,13/03/2024,3\n15/04/2024,20/04/2024,4\n'); p.axis('#cX', 'Shipped', 'month'); same('with two dates the title says which', [word('#cX'), p.text('#mainTitle')], ['month of Shipped', 'Total V by month of Shipped']); ok('and the figures follow that date', /20 Apr/.test(p.text('#metabar')), p.text('#metabar'));
+  console.log('\n== title and figures agree ==');
+  const two = 'Ordered,Shipped,Kind,V\n' + Array.from({ length: 60 }, (_, i) => '01/' + String(i % 12 + 1).padStart(2, '0') + '/' + (2019 + Math.floor(i / 12)) + ',01/' + String(i % 12 + 1).padStart(2, '0') + '/' + (2009 + Math.floor(i / 12)) + ',' + 'ab'[i % 2] + ',' + (10 + i)).join('\n');
+  p = await page(two); p.click('#tab-decompose'); StubChart.all = []; p.axis('#cX', 'Shipped', 'month'); const dc = StubChart.all.filter(c => c.options.scales.y.afterFit).map(c => c.data.labels[0]); ok('decompose follows the date in the title', dc.length === 4 && /09/.test(dc[0]), dc.join());
+  p = await page('City,Code\n' + Array.from({ length: 30 }, (_, i) => 'xy'[i % 2] + ',' + (1000 + i)).join('\n')); if (p.$('#typesTable select[data-col="Code"]').value === 'categorical') p.set('#typesTable select[data-col="Code"]', 'sum'); same('the first number to arrive is added up', [lead(), word('#cAgg')], ['Total Code', 'Total']);
+  p = await page('Date,In,Out,Balance\n1/1/2024,500,,500\n2/1/2024,,120,380\n3/1/2024,90,,470\n4/1/2024,,70,400\n6/1/2024,10,,410\n6/1/2024,,5,405\n'); p.set('#cY', 'Balance'); const bal = lead(); p.set('#cAgg', 'sum'); same('a balance set to Total is totalled everywhere', [bal, lead()], ['Latest Balance', 'Total Balance']);
+  p = await page('Date,Price,Amount\n' + Array.from({ length: 12 }, (_, i) => '01/' + String(i + 1).padStart(2, '0') + '/2024,' + (100 + i) + ',' + (4000 + 7 * i)).join('\n')); const lines = () => StubChart.all.filter(c => (c.data.datasets[0] || {}).key).pop();
+  StubChart.all = []; p.set('#cAgg', 'average'); same('an average is drawn as a line, not filled from a cut axis', [lines().data.datasets[0].fill, p.$('#typeSeg [data-type="line"]').getAttribute('aria-pressed')], [false, 'true']); p.click('#typeSeg [data-type="area"]'); same('and filled only from zero', [lines().data.datasets[0].fill, lines().options.scales.y.beginAtZero], [true, true]); p.click('#typeSeg [data-type="line"]'); p.set('#cAgg', 'sum'); same('a total is filled again', p.$('#typeSeg [data-type="area"]').getAttribute('aria-pressed'), 'true');
+  p.axis('#cX', 'Amount'); p.axis('#cX', 'Date', 'month'); same('a price is not added up after a comparison', [word('#cY'), word('#cAgg')], ['Price', 'Average']);
+  ok('the exact figure is one hover away', /^[\d,.]+$/.test((p = await page('A,V\nx,2814099\ny,3\n')).$('#statgrid .lead .v').title), p.$('#statgrid .lead .v').title);
+  p = await page('Date,City,V\n01/01/2024,a,1\n01/02/2024,a,2\n01/03/2024,a,3\n01/03/2024,b,9\n'); p.set('#cAgg', 'average'); p.axis('#cX', 'Date', 'month'); StubChart.all = []; p.set('#cSplit', 'City'); same('a series with a single point still shows', lines().data.datasets.map(s => [s.label, s.pointRadius]).sort(), [['a', 0], ['b', 4]]);
+  p = await page(csv);
+  p.open('Mandi'); p.w.dispatchEvent(new p.w.Event('beforeprint')); ok('the report closes an open filter', p.hidden('#pop')); p.w.dispatchEvent(new p.w.Event('afterprint'));
+  p = await page('Name,City\nA,x\nB,y\nC,x\n'); same('without numbers the page counts rows', [lead(), p.errs], ['Rows', []]); p.click('#resetBtn'); same('New file clears the bar as well', [p.hidden('#filterBar'), p.hidden('#dash'), p.hidden('#empty')], [true, true, false]);
+
   p = await page('Date,Mandi,Bags\n'); same('header only: a message, no dashboard', [p.hidden('#dash'), p.hidden('#loadError')], [true, false]);
   p = await page('Cat,Num\nA,\nB,\nC,\n'); same('an empty column does no harm', p.errs, []);
-  p = await page('<img src=x onerror=alert(1)>,"a""b",V\n<b>1</b>,<script>x</script>,5\n<b>2</b>,y,6\n<b>1</b>,y,7\n'); p.set('#pvCol', 'a"b'); p.click('#catFilterBody .only');
-  same('markup in names and cells is shown, never run', [p.all('#dash img, #dash script, #dash td b').length, p.errs], [0, []]);
+  p = await page('<img src=x onerror=alert(1)>,"a""b",V\n<b>1</b>,<script>x</script>,5\n<b>2</b>,y,6\n<b>1</b>,y,7\n'); p.set('#pvCol', 'a"b'); p.open('a"b'); p.click('#catFilterBody .only');
+  same('markup in names and cells is shown, never run', [p.all('#dash img, #dash script, #dash td b, #pills img, #pop img, #pop script').length, p.errs], [0, []]);
 }
