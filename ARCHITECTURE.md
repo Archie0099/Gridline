@@ -13,7 +13,7 @@ checks in section 4.
 
 ```
 gridline.html                the entire product (HTML + CSS + vanilla JS)
-sample-mandi-sales.csv       demo data (200 rows; Date, Mandi, Commodity, Bags, Rate_per_Qtl, Amount)
+sample-mandi-sales.csv       test data (200 rows; Date, Mandi, Commodity, Bags, Rate_per_Qtl, Amount)
 gridline-tests.js            unit tests for the core (Node, no dependencies)
 smoke.js                     headless-DOM checks (Node and jsdom)
 gridline-browser-tests.js    full browser and live DuckDB test (setup recipe in its header)
@@ -50,10 +50,10 @@ One IIFE in a single inline `<script>` at the end of `<body>`, in numbered secti
 ```
 1 · core            gridlineCore(): everything pure. No DOM, no state
 2 · state + dom     the `state` object and small helpers
-3 · Chart.js setup  defaults, background plugin, theme colours, axis and tooltip helpers
+3 · Chart.js setup  defaults, theme colours, axis and tooltip helpers, labels on the line
 4 · opening files   picker, drop, paste, sample, worker, reading notes, type overrides
 5 · controls        selects and segmented buttons
-6 · filters         per-column filters, the filter panel, chips
+6 · filters         per-column filters, the filter bar, its pop-up
 7 · render          one function per panel, plus the SQL workspace
 8 · export          CSV, PNG, printed report
 9 · wiring          event listeners; boot
@@ -97,7 +97,7 @@ filter change -> filterChanged -> renderAll (filterRows -> state.sel, state.view
 `settle()` sorts columns into roles and repairs any selection that no longer fits. It runs on a new
 file and after a type override. `renderAll()` draws what is near the top first. For tables of 20,000
 rows and more the remaining panels follow in steps, and a newer change cancels steps still waiting.
-Decomposition and clustering are drawn only when scrolled near.
+Decomposition and clustering are drawn only when their tab is open and they are scrolled near.
 
 ## 4. How to develop and test
 
@@ -135,7 +135,8 @@ Add a test that fails without the fix for every bug.
 - One file. The Excel reader and the CSV reader are written in the core for this reason.
 - Do not put a chart's container behind `display:none` when it is drawn. Chart.js sizes to its container.
 - Nothing inside `gridlineCore()` may touch `state`, `document`, or any outer variable.
-- One signal colour (burnt amber) for data marks. The palette appears only when a chart is split.
+- One signal colour (cobalt) for data marks, white on the blue panel. The palette appears only when a chart is split
+  or rows are clustered.
 - Chart.js animations stay off. On some Firefox builds its animation loop throws and blanks the chart.
 - Keep the global error catcher in front of the app script. It makes silent failures visible.
 - Copy is plain and does not apologise.
@@ -248,6 +249,17 @@ Add a test that fails without the fix for every bug.
   median-based scale. A trailing window with a standard deviation misses spikes on a trend and is
   inflated by the spike itself.
 
+### The title and the key figures
+
+- The title of the main chart is a row of selects: how to count (`cAgg`), what (`cY`), by what (`cX`), split by
+  what (`cSplit`). `renderStats()` and `renderChanges()` read the same choices, so the figures and the chart
+  always answer the same question. The timeline (`state.dateCol`) is the date column in the title.
+- `fillAxis()` offers a date column once per step (day, week, month) and any other column once. Under
+  Automatic the step is the one the data picked, and `nameStep()` puts its name in the title.
+- A choice that is still at its default moves to the new default when the measure changes: totals are drawn as a
+  filled area, averages as a line. One made by hand stays. A filled area always starts at zero.
+- `fitSelects()` makes a select as wide as the chosen word. It runs again when the fonts arrive.
+
 ### What changed
 
 - `changeBy()` totals a measure per category for the two periods. The dimension offered first is the one
@@ -262,16 +274,26 @@ Add a test that fails without the fix for every bug.
 - `state.f` holds one filter per column in three maps (`cat`, `num`, `date`). `activeFilters()` turns them
   into the list `filterRows()` takes. A filter that allows everything is removed, not stored.
 - The counts beside category values apply every other filter but not the column's own.
-- `filterChanged()` keeps the filter panel still on screen while panels above change height. Safari does
-  not do that by itself.
-
+- `renderPills()` draws one button per column in the bar: the timeline, up to three groupings and the main
+  measure, then any column that was added or has a filter. The rest are behind "+ Filter". There is one pop-up
+  (`openPop()`, `fillPop()`), a sheet along the bottom on a phone. The width in `isSheet()` has to match the styles.
+- A box reports its change while the mouse button that left it is still down. `afterPress()` holds the redraw until
+  the click has landed, otherwise the button being clicked is replaced under the pointer.
+- The veil behind the sheet closes it on click, not on pointer down, or the tap would reach what is under it.
 - `steady()` wraps redraws that replace buttons and selects, and puts keyboard focus back where it was.
 
 ### Charts and theme
 
-- Theme colours are CSS variables. Canvas cannot read them, so `refreshThemeColors()` copies them into the
-  chart constants at the start of every render. Never write a colour for text or lines into a chart
-  config directly.
+- Theme colours are CSS variables. The blue panel (`.blue`) sets its own, the same in both themes. Canvas cannot
+  read them, so `refreshThemeColors()` copies them at the start of every render: `C` for the page, `H` for the
+  panel. Never write a colour for text or lines into a chart config directly.
+- The six split colours differ per background and were checked for colour-blind readers and for contrast. A value
+  keeps its colour when a filter changes, because `seriesColours()` goes by the order in the whole file.
+- `labelMarks()` writes the highest, the latest and the unusual values on the line, and leaves out a label that would
+  run into another.
+- Statistics, decomposition, clustering and SQL share one place behind tabs. `drawHeavy()` never draws a chart in a
+  closed tab; `showTab()` draws it when the tab opens.
+- Charts are transparent. `exportPng()` puts the panel's blue behind the picture.
 - Averages are not stacked. Rates drawn as lines do not start at zero; bars always do.
 - Scatter plots draw at most 2,500 points, evenly spread, and say so.
 - Click handlers run after Chart.js has finished its own event, because they replace the chart.
@@ -299,15 +321,15 @@ Add a test that fails without the fix for every bug.
 
 - `csvSafe()` puts an apostrophe before text a spreadsheet would run as a formula. Genuine numbers,
   including negative ones, are left alone. Files start with a byte order mark so Excel shows the rupee sign.
-- The report is the dashboard under a `printing` class: light colours, no controls, 700px wide. It is
+- The report is the dashboard under a `printing` class: light colours, a white panel to save ink, no controls,
+  statistics and decomposition both open, 700px wide. It is
   switched on by `beforeprint` and off by `afterprint`.
 
 ## 7. Project context
 
 Gridline is designed for Indian-locale data out of the box: lakh and crore formatting, day-first dates,
-financial years, and ledger exports, with international formats fully supported. The demo is grain-trade
-themed, which is why the sample uses mandi and commodity data. Keep the "drop any sheet and it just works"
-bias: sensible defaults over configuration, and say what was assumed.
+financial years, and ledger exports, with international formats fully supported. The sample is three
+years of a made-up shop. Keep the "drop any sheet and it just works" bias: sensible defaults over configuration, and say what was assumed.
 
 ## 8. Possible future work
 
@@ -316,7 +338,7 @@ bias: sensible defaults over configuration, and say what was assumed.
 - Merge near-duplicate categories such as "khanna" and "Khanna".
 - Forecast several series at once from a split chart.
 - A local copy of Chart.js for fully offline use.
-- Keyboard access to individual chart points. Every filter a click makes can also be set from the panel.
+- Keyboard access to individual chart points. Every filter a click makes can also be set from the bar.
 
 ## 9. Keeping docs in sync
 
