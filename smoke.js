@@ -337,6 +337,9 @@ async function regressions() {
   p.open('Mandi'); p.w.dispatchEvent(new p.w.Event('beforeprint')); ok('the report closes an open filter', p.hidden('#pop')); p.w.dispatchEvent(new p.w.Event('afterprint'));
   p = await page('Name,City\nA,x\nB,y\nC,x\n'); same('without numbers the page counts rows', [lead(), p.errs], ['Rows', []]); p.click('#resetBtn'); same('New file clears the bar as well', [p.hidden('#filterBar'), p.hidden('#dash'), p.hidden('#empty')], [true, true, false]);
 
+  p = await page('Name\nAsha\nRavi\nMeera\n'); p.set('#typesTable select', 'sum'); same('a type that fits nothing in the column is refused', [p.errs, p.$('#typesTable select').value, p.rows(), /Nothing in Name/.test(p.text('#status'))], [[], 'categorical', 3, true]);
+  p.set('#typesTable select', 'dmy'); same('and so is a date', [p.errs, p.$('#typesTable select').value], [[], 'categorical']);
+
   p = await page('Date,Mandi,Bags\n'); same('header only: a message, no dashboard', [p.hidden('#dash'), p.hidden('#loadError')], [true, false]);
   p = await page('Cat,Num\nA,\nB,\nC,\n'); same('an empty column does no harm', p.errs, []);
   p = await page('<img src=x onerror=alert(1)>,"a""b",V\n<b>1</b>,<script>x</script>,5\n<b>2</b>,y,6\n<b>1</b>,y,7\n'); p.set('#pvCol', 'a"b'); p.open('a"b'); p.click('#catFilterBody .only');

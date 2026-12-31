@@ -185,7 +185,7 @@ server.listen(0, async () => {
   await p.waitForTimeout(3500); ck('of two files picked quickly, the second stays', /small-second/.test(await p.$eval('#metabar', e => e.innerText)), await p.$eval('#metabar', e => e.innerText));
   await ingest(CSV);
   curr = 'focus'; const lost = []; const press = async (sel, key) => { await p.focus(sel); await p.keyboard.press(key || 'Enter'); await p.waitForTimeout(150); if (await p.evaluate(() => document.activeElement === document.body)) lost.push(sel); };
-  for (const q of ['#numFmtSeg [data-fmt="intl"]', '#pgNext', '#pgLast']) await press(q); await openPill('Mandi'); for (const q of ['#catFilterBody [data-do="none"]', '#catFilterBody .only', '#pills .x', '#topBody button']) await press(q);
+  for (const q of ['#numFmtSeg [data-fmt="intl"]', '#pgNext', '#pgLast']) await press(q); await p.focus('#typesTable select[data-col="Bags"]'); for (const v of ['rate', 'sum']) { await p.selectOption('#typesTable select[data-col="Bags"]', v); await p.waitForTimeout(120); if ((await p.evaluate(() => document.activeElement.getAttribute('data-col'))) !== 'Bags') lost.push('type of Bags'); } await openPill('Mandi'); for (const q of ['#catFilterBody [data-do="none"]', '#catFilterBody .only', '#pills .x', '#topBody button']) await press(q);
   ck('keyboard focus is never dropped', lost.length === 0, lost.join(', '));
 
   // ── Phase 5: dark mode ──

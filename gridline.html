@@ -2428,8 +2428,9 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
       as = { type:"date", order:choice };
       ["year","compact"].forEach(function(o){ if (c.dict.length > 1 && c.dict.slice(1, 50).every(function(s){ return core.parseDateValue(s, o) !== null; })) as.order = o; });
     }
-    state.opts.types[name] = as;
-    state.table.cols[i] = core.buildColumn(c.name, c.dict, c.codes, as);
+    var next = core.buildColumn(c.name, c.dict, c.codes, as);
+    if (as.type !== "categorical" && next.min === null){ renderTypes(); setStatus("Nothing in "+name+" can be read that way, so it stays as it was"); return; }
+    state.opts.types[name] = as; state.table.cols[i] = next;
     if (state.table.cols[i].type !== c.type || choice === "dmy" || choice === "mdy") ["cat","num","date"].forEach(function(k){ delete state.f[k][name]; });
     if (state.chartY === name){ state.agg = null; if (state.by[state.chartX].type === "date") state.type = null; } if (state.pivot.val === name) state.pivot.agg = null;
     settle(); buildControls(); buildFilters(); renderAll();
@@ -3110,7 +3111,8 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
   }
 
   /* ---- columns ---- */
-  function renderTypes(){
+  function renderTypes(){ steady(drawTypes); }
+  function drawTypes(){
     $("typesTable").innerHTML = "<thead><tr><th scope='col'>Column</th><th scope='col'>Read as</th><th scope='col'>Sample</th><th scope='col' class='num'>Distinct</th><th scope='col' class='num'>Filled</th><th scope='col' class='num'>Unreadable</th></tr></thead><tbody>"+state.table.cols.map(function(c){
       var fill = c.filled/state.table.n, now = c.type === "date" ? (c.order === "mdy" ? "mdy" : "dmy") : c.type === "numeric" ? kindOf(c.name) : c.type, plain = c.type === "date" && c.order !== "mdy" && c.order !== "dmy";
       return "<tr><td class='colname'>"+esc(c.name)+"</td><td><span class='chip "+c.type+"'><select data-col='"+esc(c.name)+"' aria-label='Read "+esc(c.name)+" as'>"+[["categorical","Text"],["sum","Number, added up"],["rate","Number, averaged"],["level","Number, running balance"],["dmy",plain ? "Date" : "Date, day first"],["mdy","Date, month first"]].filter(function(o){ return !(plain && o[0] === "mdy"); }).map(function(o){ return "<option value='"+o[0]+"'"+(o[0] === now ? " selected" : "")+">"+o[1]+"</option>"; }).join("")+"</select></span></td>"+
