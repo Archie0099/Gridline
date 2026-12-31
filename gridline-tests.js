@@ -723,6 +723,45 @@ console.log('\n== readText: found in review ==');
 })();
 function by2(t) { const v = t.cols.find(c => c.num).num, tx = t.cols.filter(c => !c.num); return Array.from({ length: t.n }, (_, i) => tx.map(c => c.dict[c.codes[i]]).concat(v[i]).join(' ')); }
 
+console.log('\n== readText: found in the second review ==');
+(function () {
+  const S = txt => txt.replace(/ \/ /g, '\n') + '\n', R = (txt, o) => { const t = G.readText(S(txt), o); return [t.n].concat(t.cols.filter(c => c.num && c.kind === 'sum').map(c => +Array.from(c.num).reduce((a, v) => a + (v || 0), 0).toFixed(2))); };
+  const table = (txt, o) => { const t = G.readText(S(txt), o); return Array.from({ length: t.n }, (_, i) => t.cols.map(c => c.dict[c.codes[i]] || '-').join(' ')); };
+  const st = 'Date,Narration,Ref,Withdrawal,Deposit,Balance / ' + [1, 2, 3, 4, 5, 6].map(d => '0' + d + '/04/26,x,r' + d + ',' + (d % 2 ? d * 100 + '.50' : '') + ',' + (d % 2 ? '' : d * 50 + '.25') + ',' + (9000 + d) + '.00 Cr').join(' / ');
+  eq('a bank summary with Cr after its balances', R(st + ' / Opening Balance,Dr Count,Cr Count,Debits,Credits,Closing Bal / 5000.00 Cr,3,3,901.50,600.75,9006.00 Cr').slice(0, 3), [6, 901.5, 600.75]);
+  eq('with a date in a name and NIL for a figure', R(st + ' / Opening Balance 1-Apr,Dr Count,Cr Count,Debits,Credits,Closing Bal / 5000.00,3,3,901.50,NIL,9006.00').slice(0, 3), [6, 901.5, 600.75]);
+  // pivots as people really make them
+  eq('a pivot with one group folded up', R('Row Labels,Sum of Bags / Khanna,1926 / Samrala,1443 / Maize,766 / Paddy,677 / Grand Total,3369'), [3, 3369]);
+  eq('a pivot shown in whole rupees', R('Row Labels,Sum of Amount / Khanna,15001 / Maize,5000 / Paddy,5000 / Wheat,5000 / Samrala,9000 / Maize,4500 / Paddy,4501 / Grand Total,24001'), [5, 24001]);
+  eq('a pivot with a group of nothing', R('Row Labels,Sum of Bags / Khanna,150 / Maize,100 / Paddy,50 / Doraha,0 / Maize,0 / Samrala,70 / Wheat,70 / Grand Total,220').slice(1), [220]);
+  eq('the largest beside the sum', R('Row Labels,Sum of Bags,Max of Bags / Khanna,150,100 / Maize,100,100 / Paddy,50,50 / Samrala,70,70 / Wheat,70,70 / Grand Total,220,100'), [3, 220]);
+  eq('years over quarters: both names on every row', table('Row Labels,Sum of Bags / 2024,30 / Qtr1,30 / Jan,10 / Feb,20 / 2025,70 / Qtr1,70 / Jan,30 / Feb,40 / Grand Total,100'), ['2024 Qtr1 Jan 10', '2024 Qtr1 Feb 20', '2025 Qtr1 Jan 30', '2025 Qtr1 Feb 40']);
+  eq('and a name used twice is one name', G.readText(S('Row Labels,Sum of Bags / 2024,30 / Qtr1,30 / Jan,10 / Feb,20 / 2025,70 / Qtr1,70 / Jan,30 / Feb,40 / Grand Total,100')).cols.map(c => c.name + ':' + c.distinct), ['Heading 1:2', 'Heading 2:1', 'Row Labels:2', 'Sum of Bags:4']);
+  eq('a year that names a group is not added up', [cols(G.readText(S('Row Labels,Sum of Bags / 2024,30 / Maize,10 / Paddy,20 / 2025,70 / Maize,70 / Grand Total,100'))), cols(G.readText('Item,Bags,Unit,Rate\n2024,,,\nMaize,10,T,20\nPaddy,20,T,21\n2025,,,\nMaize,5,T,22\n', { headings: true }))[0]], [['Heading:categorical', 'Row Labels:categorical', 'Sum of Bags:numeric'], 'Heading:categorical']);
+  eq('three columns of names', table('State,Mandi,Crop,Sum of Bags / Punjab,,,180 / ,Khanna,,150 / ,,Maize,100 / ,,Paddy,50 / ,Samrala,,30 / ,,Wheat,30 / Haryana,,,20 / ,Sirsa,,20 / ,,Bajra,20 / Grand Total,,,200'), ['Punjab Khanna Maize 100', 'Punjab Khanna Paddy 50', 'Punjab Samrala Wheat 30', 'Haryana Sirsa Bajra 20']);
+  eq('one group in two columns', R('Mandi,Crop,Sum of Bags / Khanna,,150 / ,Maize,100 / ,Paddy,50 / Grand Total,,150'), [2, 150]);
+  eq('a pivot that cannot be worked out is pointed out', kinds(G.readText(S('Row Labels,Sum of Bags / Khanna,100 / Maize,71 / Paddy,55 / Samrala,300 / Wheat,12 / Grand Total,777'))).filter(k => k === 'pivot'), ['pivot']);
+  (function () { const L = ['Row Labels,Sum of Bags']; let g = 0; for (let i = 0; i < 12000; i++) { L.push('M' + i + ',' + (i + 10)); for (let k = 0; k < 4; k++) L.push('c' + k + ',' + (k < 3 ? 2 : i + 4)); g += i + 10; } L.push('Grand Total,' + g); const t0 = Date.now(), t = G.readText(L.join('\n')); ok('a pivot of 60,000 lines, quickly', t.n === 48000 && Date.now() - t0 < 3000, t.n + ' rows, ' + (Date.now() - t0) + ' ms'); })();
+  // totals with a name
+  eq('a small one', R('Party,Bags / Garg,120 / Gill,200 / Sidhu,90 / Total Arrivals,410'), [3, 410]);
+  eq('after a section of one line', R('Head,Amount / Rent,3979 / Total Expenses,3979 / Wheat,2000 / Maize,800 / Total Income,2800'), [3, 6779]);
+  eq('with a date beside it', R('Date,Head,Amount / 01/04/2026,Rent,10000 / 02/04/2026,Food,5000 / 03/04/2026,Fuel,2500 / 30/04/2026,Total Expenses,17500'), [3, 17500]);
+  eq('a small supplier whose name begins with Total stays', R('Party,Bags / Garg,3 / Gill,2 / Total Energies,5'), [3, 10]);
+  (function () { // round amounts and many missing names: a chance match must not cost a row
+    let r = 21, lost = 0; const I = n => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return Math.floor(r / 0x7fffffff * n); };
+    for (let k = 0; k < 1500; k++) { const L = ['Party,Amount'], n = 8 + I(25); for (let i = 0; i < n; i++) L.push((I(10) < 4 ? '' : ['Garg', 'Gill', 'Sidhu', 'Total Energies'][I(4)]) + ',' + 1000 * (1 + I(20))); if (G.readText(L.join('\n')).n !== n) lost++; }
+    ok('1,500 lists of round amounts without all the names keep their rows', lost <= 10, lost + ' lists');
+  })();
+  eq('round amounts with real subtotals', R('State,Item,Bags / Haryana,Maize,1000 / Haryana,Wheat,5000 / ,,6000 / Bihar,Maize,3000 / Bihar,Wheat,4000 / Bihar,Paddy,2000 / ,,9000 / UP,Maize,7000 / UP,Bajra,2000 / ,,9000'), [7, 24000]);
+  eq('whole rupees in groups', R('Mandi,Item,Amount / Khanna,Maize,5000 / Khanna,Paddy,5000 / Khanna,Wheat,5000 / Khanna,Total,15001 / Samrala,Maize,4500 / Samrala,Paddy,4501 / Samrala,Total,9000'), [5, 24001]);
+  eq('only the longer groups have a subtotal', R('State,Item,Bags,Amount / Haryana,Maize,1000,9100 / Haryana,Wheat,503,4000 / ,,1503,13100 / Bihar,Maize,1530,8000 / UP,Maize,2011,7000 / UP,Bajra,702,6000 / ,,2713,13000'), [5, 5746, 34100]);
+  eq('a brand called Total sold twice', R('Shop,Brand,Bags / S1,Total,2 / S1,Total,2 / S1,HP,7 / S2,Total,9 / S2,HP,1'), [5, 21]);
+  // small things
+  eq('a header repeated above amounts with Dr', (t => [t.n, kinds(t)])(G.readText('Party,Dues\nGarg,500 Dr\nGill,40 Dr\nParty,Dues\nSidhu,70 Dr\n')), [3, ['again1']]);
+  eq('the same state printed again after a page break', table('State,Mandi,Crop,Bags / Punjab,Moga,Wheat,10 / ,,Maize,20 / Punjab,,Bajra,5 / Haryana,,Maize,30', { fillDown: ['State', 'Mandi'] }), ['Punjab Moga Wheat 10', 'Punjab Moga Maize 20', 'Punjab Moga Bajra 5', 'Haryana - Maize 30']);
+  eq('a stock moved by an amount marked In or Out', (() => { let b = 500, k = 3; const L = ['Date,Move,Bags,Stock']; for (let i = 0; i < 40; i++) { k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff; const a = k % 90 + 1, c = (k >> 8) % 3 > 0; b += c ? a : -a; L.push([pad2(i % 28 + 1) + '/04/2026', c ? 'In' : 'Out', a, b].join()); } const t = G.readText(L.join('\n')); return G.isRunning(G.tableView(t, null), 'Stock', ['Bags', 'Stock'], ['Move']); })(), true);
+})();
+
 /* ───────────────────── filters, sorting, export ───────────────────── */
 console.log('\n== filters, search, sort, CSV out ==');
 (function () {

@@ -164,6 +164,20 @@ Add a test that fails without the fix for every bug.
   holds nothing but the word Total: it goes even if it does not add up, since rows may be hidden, unless
   Total is also an ordinary name in the file. Labelled lines that are kept are mentioned in the notes. If
   you change this, fuzz it both ways: tables without totals must not lose rows.
+- `isWebPage()` recognises the .xls files of government portals, which are often a piece of a web page: a
+  `<div>`, or a bare title line, and then the table. A CSV can hold a table inside a cell, so what surrounds
+  the tables has to be tags alone.
+- `isRule()` skips lines drawn with stars or dashes. `looseLines()` leaves out a second line of column names
+  and what is printed under a statement: a whole sentence alone on its line, or a summary (names, and
+  nothing but figures under them) with everything after it. Do not loosen this. Rows whose date is still
+  open, and flats 2A and 2B, also stand at the end with a word in the first cell.
+- A header repeated further down is left out when a column below it holds figures or dates, and the page says
+  how many of the rows after it are copies. Without such a column it may be a first row like any other.
+- `totalsAbove()` handles Excel pivots, where the total of a group comes before its rows. A pivot in one
+  column is read level by level and has to add up to its own grand total. The rows get the group's name.
+- `headingLines()` and `printedOnce()` find names on a line of their own, and names printed only on the
+  first line of a group. They change nothing by themselves. The page offers it, because a blank can also
+  mean that nobody knows. The choices are `headings` and `fillDown` in the reading options.
 - `openWorkbook()` reads the zip directory, inflates with `DecompressionStream` while counting the bytes,
   and walks the XML with `elements()`, because workers have no DOM parser. Dates, durations, and
   percentages are recognised by the cell format. Text merged down several rows is repeated in each,
@@ -191,7 +205,7 @@ Add a test that fails without the fix for every bug.
 - `measureKind()` decides by name whether a measure is added up or averaged (rate, price, %, Rs/Qtl).
   `isRunning()` finds running balances: one or two other columns have to explain at least 90% of the steps,
   with the same signs and from the same row each time. A looser rule once hid the totals of ordinary
-  bills. Balances show their latest value. The Columns table overrides all of this.
+  bills. One amount with a CR or DR column beside it counts too. Balances show their latest value. The Columns table overrides all of this.
 
 ### Time
 
@@ -259,6 +273,10 @@ Add a test that fails without the fix for every bug.
   tag is a development build.
 - `sqlCreate()` hands DuckDB the values Gridline already read, with explicit types, instead of letting it
   guess from the text. That is why rupee amounts can be summed and dates agree with the dashboard.
+- Do not give DuckDB a high `max_line_size` for every file. Measured, it takes about 32 times that length at
+  once and never gives it back: 60 MB meant 2 GB for a file of 200 rows, against 79 MB, and Safari crashed. `sqlCreate()` raises it
+  only when a row needs it. `new_line` is stated because DuckDB otherwise guesses it from the first line
+  break it meets, which may be one inside a cell.
 - `sqlSync()` copies the dashboard table and repeats if another file arrived meanwhile. If a file cannot be
   loaded, `data` is emptied, so a query never answers from the previous file. SQL ignores case, so names
   that differ only by case get a number.

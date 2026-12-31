@@ -1110,7 +1110,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
   var MONEY_PER = /(?:^|[^a-z])(?:rs|inr|usd|\u20B9|\$|price|cost|amt|amount|km|miles?)\.?\s*\/\s*(?!rs|inr|usd|\u20B9|\$)[a-z]/i; // Rs/Qtl is a rate, Loading/Unloading and Amount/Rs are not
 
   // rates, prices and percentages are averaged by default; adding them up means nothing
-  function measureKind(name){ name = String(name).replace(/([a-z])([A-Z])/g, "$1 $2"); return RATE_NAME.test(name) || MONEY_PER.test(name) ? "rate" : "sum"; }
+  function measureKind(name){ name = String(name).replace(/([a-z])([A-Z])/g, "$1 $2"); return RATE_NAME.test(name) || MONEY_PER.test(name) || /^(?:max|min|distinct count|std ?devp?|varp?) of /i.test(name) ? "rate" : "sum"; }
   // A running balance: each value is the one before plus or minus what came in or went out. One or two columns have to
   // explain nearly every step, always with the same signs and always from the same row. Adding balances up means nothing;
   // the latest one is what counts
@@ -1120,8 +1120,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     function near(p, q){ return Math.abs(p-q) <= 0.011+Math.abs(q)*1e-9; }
     xs.forEach(function(x, p){ [1,-1].forEach(function(s){ moves.push(function(i){ return s*at(x, i); }); xs.forEach(function(y, q){ if (q > p) [1,-1].forEach(function(t){ moves.push(function(i){ return s*at(x, i)+t*at(y, i); }); }); }); }); });
     (cats || []).forEach(function(k){ // one amount, and a column that says which way it went
-      var c = v.cat(k), side = c.dict.map(function(s){ return /^(?:cr\.?|c|credit|deposit)$/i.test(s) ? 1 : /^(?:dr\.?|d|debit|withdrawal)$/i.test(s) ? -1 : 0; }), seen = [0,0];
-      if (c.dict.length > 8) return;
+      var c = v.cat(k); if (c.dict.length > 8) return;
+      var side = c.dict.map(function(s){ return /^(?:cr\.?|c|credit|deposit|in|inwards?|receipt|received|purchase)$/i.test(s) ? 1 : /^(?:dr\.?|d|debit|withdrawal|out|outwards?|payment|paid|sales?)$/i.test(s) ? -1 : 0; }), seen = [0,0];
       for (i=0;i<m;i++){ var code = c.codes[v.sel ? v.sel[i] : i]; if (side[code]) seen[side[code] > 0 ? 0 : 1]++; else if (code) return; }
       if (seen[0] && seen[1]) xs.forEach(function(x){ [1,-1].forEach(function(s){ moves.push(function(i){ return s*side[c.codes[v.sel ? v.sel[i] : i]]*at(x, i); }); }); });
     });
@@ -1314,7 +1314,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     if (!n) return null;
 
     // without figures or dates under some name, the "header" may be a first row like any other
-    if (same.length && cols.some(function(col){ return names[col.at] && !readsAsFigure(names[col.at]) && mostly(col, 0, n, readsAsFigure, 0.6); })){
+    if (same.length && cols.some(function(col){ return names[col.at] && !readsAsFigure(names[col.at]) && mostly(col, 0, n, function(s){ return readsAsFigure(s) || /^\D{0,4}\d[\d.,]*\s*[a-z.]{0,8}$/i.test(s); }, 0.6); })){
       var met = new Set(), copies = 0, stay = 0, next1 = 0;
       for (r=0;r<n;r++){
         if (r === same[next1]){ next1++; continue; }
@@ -1339,11 +1339,11 @@ footer{border-top:1px solid var(--line); margin-top:60px}
 
     // so would the total of a group printed above its rows
     var P = opts.keepTotals ? null : totalsAbove(list, n);
-    if (P){
-      if (P.heads) list.unshift(P.heads);
+    if (P && P.failed) notes.push({ kind:"pivot" });
+    else if (P){
+      (P.heads || []).slice().reverse().forEach(function(h){ var base = h.name, free = 2; while (used[h.name]) h.name = base+" ("+(free++)+")"; used[h.name] = 1; list.unshift(h); });
       list.forEach(function(col){ for (var a=0,b=0;a<n;a++) if (!P.is[a]) col.codes[b++] = col.codes[a]; });
-      if (P.heads){ var free = 2; while (used[P.heads.name]) P.heads.name = "Heading ("+(free++)+")"; used[P.heads.name] = 1; }
-      n -= P.n; notes.push({ kind:"above", n:P.n, such:P.such, into:list[0].name });
+      n -= P.n; notes.push({ kind:"above", n:P.n, such:P.such, into:(P.heads || []).map(function(h){ return h.name; }) });
     }
 
     // a "Grand Total" line inside the data would double every sum
@@ -1359,7 +1359,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     // reports often put a name on a line of its own above its rows, or print it on the first of them only
     var L = headingLines(list, n, opts.headings);
     if (L && opts.headings){
-      var heads = { name:"Heading", map:new Map(), dict:[""], codes:new Int32Array(n) }, now = 0, keep = 0, again = 2, alone = 0, lone = ""; while (used[heads.name]) heads.name = "Heading ("+(again++)+")";
+      var heads = { name:"Heading", isName:true, map:new Map(), dict:[""], codes:new Int32Array(n) }, now = 0, keep = 0, again = 2, alone = 0, lone = ""; while (used[heads.name]) heads.name = "Heading ("+(again++)+")";
       for (i=0;i<n;i++){
         if (L.is[i]){ var h = list[0].dict[list[0].codes[i]]; now = heads.map.get(h); if (!now){ now = heads.dict.push(h)-1; heads.map.set(h, now); } if (i+1 >= n || L.is[i+1]){ alone++; lone = lone || h; } continue; }
         list.forEach(function(col){ col.codes[keep] = col.codes[i]; }); heads.codes[keep++] = now;
@@ -1369,12 +1369,12 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     if (opts.fillDown){ // a new name on the left starts a new group: what stood to the right of the old one ends there
       var down = list.filter(function(col){ return opts.fillDown.indexOf(col.name) >= 0; }), carry = down.map(function(){ return 0; }), put = 0;
       for (i=0;i<n;i++) for (var d=0, fresh=false;d<down.length;d++){
-        var had = down[d].codes[i]; if (had){ carry[d] = had; fresh = true; } else if (fresh) carry[d] = 0; else if (carry[d]){ down[d].codes[i] = carry[d]; put++; }
+        var had = down[d].codes[i]; if (had){ if (had !== carry[d]) fresh = true; carry[d] = had; } else if (fresh) carry[d] = 0; else if (carry[d]){ down[d].codes[i] = carry[d]; put++; }
       }
       notes.push({ kind:"filled", n:put, names:down.map(function(col){ return col.name; }) });
     }
 
-    var types = opts.types || {}, built = list.map(function(col){ return buildColumn(col.name, col.dict, col.codes.slice(0, n), Object.prototype.hasOwnProperty.call(types, col.name) ? types[col.name] : null); });
+    var types = opts.types || {}, built = list.map(function(col){ return buildColumn(col.name, col.dict, col.codes.slice(0, n), Object.prototype.hasOwnProperty.call(types, col.name) ? types[col.name] : col.isName ? { type:"categorical" } : null); }); // the name of a group is a name, also when it is 2024
     var once = opts.fillDown ? [] : printedOnce(built, n); if (once.length) notes.push({ kind:"grouped", n:built[0].counts[0], names:once });
     return { n:n, cols:built, notes:notes, headerRow:H.row };
   }
@@ -1396,6 +1396,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     function text(c, i){ return cols[c].dict[cols[c].codes[i]]; }
     function filled(i){ var a = []; for (var c=0;c<cols.length;c++) if (cols[c].codes[i]) a.push(c); return a; }
     function words(i){ return filled(i).every(function(c){ var s = text(c, i); return !MISSING.test(s) && !/\d/.test(s) && !readsAsFigure(s); }); }
+    function names(i){ return filled(i).every(function(c){ var s = text(c, i); return /[^\W\d_]{3}|[^\x00-\x7F]{2}/.test(s) && !MISSING.test(s) && !readsAsFigure(s); }); }
+    function money(s){ return toNumber(s) !== null || /^\D{0,4}\d[\d,]*(?:\.\d+)?\s*[cd]r\.?$/i.test(s); }
     var from = 0, to = n, i, k;
     while (from < 2 && from < n-2 && words(from) && filled(from).every(function(c){ return mostly(cols[c], from+1, Math.min(n, from+2000), readsAsFigure) && cols[c].codes.subarray(0, n).indexOf(cols[c].codes[from], from+1) < 0; })) from++;
     var last = text(0, n-1), dated = readsAsDate;
@@ -1405,61 +1407,86 @@ footer{border-top:1px solid var(--line); margin-top:60px}
       if (i === n || !fits(text(0, i-1)) || !mostly(cols[0], from, i, fits)) continue;
       for (k=i; !pass && k<n-1; k++){
         var f = filled(k), g = filled(k+1);
-        if (f.length > 2 && g.length > 2 && g[0] === 0 && f[0] === 0 && words(k) && g.every(function(c){ return f.indexOf(c) >= 0 && toNumber(text(c, k+1)) !== null; })){ to = k; while (to > i && filled(to-1).length === 1) to--; break; }
+        if (f.length > 2 && g.length > 2 && g[0] === 0 && f[0] === 0 && names(k) && money(text(0, k+1)) && g.every(function(c){ var s = text(c, k+1); return f.indexOf(c) >= 0 && (money(s) || MISSING.test(s)); })){ to = k; while (to > i && filled(to-1).length === 1) to--; break; }
       }
       if (to === n) while (to > i && filled(to-1).length === 1 && text(0, to-1) && !fits(text(0, to-1)) && (pass ? /(?:\S+\s+){3}\S/ : /^(?=.{12})\S+\s+\S/).test(text(0, to-1))) to--;
       break;
     }
     return from || to < n ? { from:from, to:to, such:from ? text(filled(0)[0], 0) : text(filled(to)[0], to) } : null;
   }
-  // Totals of a group printed above its rows, as Excel pivots do, either in one column or with the rows' names one column
-  // further right. Every one of them has to equal the rows below it, or nothing is touched. The rows get the group's name
+  // Totals of a group printed above its rows, as Excel pivots do: the names either all in one column called Row Labels, or
+  // one column further right for every level. The figures have to agree, or nothing is touched. The rows get the group's name
   function totalsAbove(cols, n){
-    if (n < 3 || n > 50000 || cols.length < 2) return null;
-    var compact = /^row labels$/i.test(cols[0].name), adds = [], i, a;
-    cols.slice(compact ? 1 : 2).forEach(function(col){
-      if (measureKind(col.name) !== "sum" || isIdName(col.name) || !mostly(col, 0, n, function(s){ return toNumber(s) !== null; })) return;
+    if (n < 3 || cols.length < 2) return null;
+    var compact = /^row labels$/i.test(cols[0].name), levels = 1, adds = [], end = n, i, d;
+    function isNumber(s){ return toNumber(s) !== null; }
+    function label(c, i){ return cols[c].dict[cols[c].codes[i]]; }
+    if (!compact){ if (!cols[0].codes[0] || cols[1].codes[0]) return null; while (levels < cols.length-1 && !mostly(cols[levels], 0, n, isNumber)) levels++; if (levels < 2) return null; }
+    while (end > 0 && lineKind(label(0, end-1)) === 2) end--;
+    if (end < 2 || (compact && end !== n-1)) return null; // Excel closes a pivot with a grand total, and that proves the groups were read right
+    cols.slice(levels).forEach(function(col){
+      if (measureKind(col.name) !== "sum" || isIdName(col.name) || !mostly(col, 0, n, isNumber)) return;
       var val = col.dict.map(function(s){ return toNumber(s) || 0; }), dp = 0; col.dict.forEach(function(s){ var m = /\.(\d+)$/.exec(s); if (m) dp = Math.max(dp, Math.min(12, m[1].length)); });
-      adds.push({ v:function(i){ return val[col.codes[i]]; }, tol:0.51*Math.pow(10, -dp) });
+      adds.push({ v:function(i){ return val[col.codes[i]]; }, unit:Math.pow(10, -dp), signed:val.some(function(v){ return v < 0; }) });
     });
     if (!adds.length) return null;
-    function label(c, i){ return cols[c].dict[cols[c].codes[i]]; }
-    function equal(s, i){ return adds.every(function(x, a){ return Math.abs(s[a]-x.v(i)) <= x.tol+Math.abs(s[a])*1e-9; }) && adds.some(function(x){ return x.v(i); }); }
+    var loose = false; // figures shown rounded add up only nearly
+    function room(x, i, count){ var v = Math.abs(x.v(i)); return 0.51*x.unit+v*1e-9+(loose ? Math.min(v*0.001, Math.sqrt(count)*x.unit) : 0); }
+    function equal(s, i, count){ return adds.every(function(x, a){ return Math.abs(s[a]-x.v(i)) <= room(x, i, count); }); }
     function none(){ return adds.map(function(){ return 0; }); }
-    function add(s, i){ adds.forEach(function(x, a){ s[a] += x.v(i); }); return s; }
-    var is = new Uint8Array(n), found = 0, end = n, such = "";
-    while (end > 0 && lineKind(label(0, end-1)) === 2) end--;
-    if (compact){
-      if (end !== n-1) return null; // Excel closes a pivot with a grand total, and it is the proof that the groups were read right
-      var zero = function(i){ return adds.every(function(x){ return !x.v(i); }); };
-      // the last line that belongs to line i, when there are `depth` levels from here down; -1 if the figures don't fit
-      var reach = function(i, depth){
-        if (depth === 1) return i;
-        for (var s=none(), p=i+1;p<end;){ var e = reach(p, depth-1); if (e < 0) return -1; add(s, p); p = e+1; if (equal(s, i)){ while (depth === 2 && p < end && zero(p)) p++; return p-1; } }
-        return -1;
-      };
-      for (var depth=1, fits=false;depth<=6 && !fits;depth++){ // every branch of a pivot is equally deep. Depth 1 means there are no groups
-        var all = none(), at = 0, lines = []; while (at < end){ var e = reach(at, depth); if (e < 0) break; add(all, at); lines.push(at); at = e+1; }
-        fits = at === end && equal(all, end);
+    function add(s, i){ adds.forEach(function(x, a){ s[a] += x.v(i); }); }
+    function zero(i){ return adds.every(function(x){ return !x.v(i); }); }
+    var is = new Uint8Array(n), found = 0, such = "", cur = [];
+    function open(i){ is[i] = 1; found++; such = such || label(compact ? 0 : depth[i], i); }
+
+    if (!compact){
+      var depth = new Uint8Array(n);
+      for (i=0;i<end;i++){
+        for (var c=0, at=-1;c<levels;c++) if (cols[c].codes[i]){ if (at >= 0) return null; at = c; }
+        if (at < 0 || (i && at > depth[i-1]+1)) return null; depth[i] = at;
       }
-      if (!fits || depth === 2) return null;
-      (function mark(from, to, d){ for (var p=from;p<=to;){ var e = reach(p, d); if (d > 1){ is[p] = 1; found++; mark(p+1, e, d-1); } p = e+1; } })(0, end-1, depth-1);
-      var heads = { name:"Heading", dict:[""], codes:new Int32Array(cols[0].codes.length) }, now = 0;
-      for (i=0;i<end;i++){ if (is[i]){ now = heads.dict.push(label(0, i))-1; such = such || label(0, i); } else heads.codes[i] = now; }
-      return { is:is, n:found, such:such, heads:heads };
+      var acc = []; for (d=0;d<=levels;d++) acc.push({ s:none(), n:0 });
+      loose = true;
+      for (i=end-1;i>=0;i--){ // upwards: what has gathered one level down belongs to this line
+        d = depth[i]; var kids = acc[d+1];
+        if (kids.n){ if (!equal(kids.s, i, kids.n) || readsAsFigure(label(d, i))) return null; open(i); acc[d+1] = { s:none(), n:0 }; }
+        add(acc[d].s, i); acc[d].n++;
+      }
+      var whole = end < n && equal(acc[0].s, end, acc[0].n);
+      if (!found || (!whole && (acc[0].n < 2 || end-found < 3 || found < 2))) return null;
+      for (i=0;i<end;i++){ d = depth[i]; cur[d] = cols[d].codes[i]; if (!is[i]) for (c=0;c<d;c++) cols[c].codes[i] = cur[c]; else such = i ? such : label(0, 0); }
+      return { is:is, n:found, such:such };
     }
-    if (!cols[0].codes[0]) return null;
-    var sum = none(), kids = 0, top = -1;
-    for (i=0;i<=end;i++){
-      var first = i < end && cols[0].codes[i], second = i < end && cols[1].codes[i];
-      if (i === end || first){
-        if (top >= 0 && (!kids || !equal(sum, top))) return null;
-        if (i < end){ if (second || readsAsFigure(label(0, i))) return null; is[i] = 1; found++; top = i; such = such || label(0, i); sum = none(); kids = 0; }
-      } else { if (!second) return null; add(sum, i); kids++; }
+
+    // One column. Which line belongs to which has to be found from the figures: every branch is equally deep, unless folded up
+    var memo, signed = adds.some(function(x){ return x.signed; });
+    function reach(i, depth){ // the last line of the group that line i opens, with `depth` levels from here down
+      if (depth === 1) return i;
+      if (memo[depth][i] !== undefined) return memo[depth][i];
+      var s = none(), p = i+1, k = 0, to = i;
+      while (p < end && k < 5000){
+        var e = reach(p, depth-1); add(s, p); k++; p = e+1;
+        if (!zero(i) && equal(s, i, k)){ while (depth === 2 && p < end && zero(p)) p++; to = p-1; break; }
+        if (!signed && adds.some(function(x, a){ return s[a] > x.v(i)+room(x, i, k); })) break;
+      }
+      return (memo[depth][i] = to);
     }
-    if (found < 2 || end-found < 3) return null;
-    for (i=1;i<end;i++) if (!cols[0].codes[i]) cols[0].codes[i] = cols[0].codes[i-1];
-    return { is:is, n:found, such:such };
+    for (var pass=0, deep=0;pass<2 && !deep;pass++) for (d=1;d<=6 && !deep;d++){
+      loose = pass > 0; memo = [0,1,2,3,4,5,6].map(function(){ return []; });
+      var all = none(), tops = 0; for (i=0;i<end;i=reach(i, d)+1){ add(all, i); tops++; }
+      if (equal(all, end, tops)) deep = d;
+    }
+    if (deep === 1) return null; // no groups
+    if (!deep) return end > 3 ? { failed:true } : null;
+    var heads = []; for (d=1;d<deep;d++) heads.push({ name:deep === 2 ? "Heading" : "Heading "+d, isName:true, dict:[""], codes:new Int32Array(cols[0].codes.length), seen:Object.create(null) });
+    (function walk(from, to, d){
+      for (var p=from;p<=to;){
+        var e = reach(p, d);
+        if (e > p){ var h = heads[deep-d], name = label(0, p); open(p); if (!h.seen[name]) h.seen[name] = h.dict.push(name)-1; for (var q=p+1;q<=e;q++) h.codes[q] = h.seen[name]; walk(p+1, e, d-1); }
+        p = e+1;
+      }
+    })(0, end-1, deep);
+    return found ? { is:is, n:found, such:such, heads:heads } : null;
   }
   // Both of these only find something to offer. A blank can just as well mean that nobody knows, so the person decides.
   // Lines with a name in the first column and nothing else, when the table starts with one and its other rows are well filled
@@ -1486,6 +1513,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
 
   var TOTAL_WORD = /(?:^|[\s.\-_(:])(?:(?:grand|sub|net|g)[\s.\-]*)?totals?(?:$|[\s.\-_):])|^(?:sum|jumla|kul|\u0915\u0941\u0932|\u092F\u094B\u0917|\u0A15\u0A41\u0A71\u0A32|\u0A1C\u0A4B\u0A5C)(?:$|[\s:])/i; // also the usual Hindi and Punjabi words
   var GRAND = /^(?:grand|sub|g\.)/i, CLOSING = /^(?:(?:by|to)\s+)?closing\s+bal/i, AVERAGE = /^(?:average|avg|mean)\b/i, CARRIED = /^(?:(?:carried|brought)\s+(?:forward|over|down)|[cb]\s*\/\s*[fdo])(?:$|[\s.:])/i;
+  var COUNTED = /\b(?:expen[sc]\w*|expenditure|income|receipts?|payments?|paid|received|receivables?|payables?|dues?|stock|arrivals?|purchases?|sales?|revenue|turnover|costs?|charges?|deductions?|bags?|weight|quantity|qty|amount|value|debits?|credits?|withdrawals?|deposits?|assets|liabilities|balance|outstanding|tax|gst|commission|freight|labour|production|procurement)\b/i;
   var FILLER = /^(?:grand|sub|net|gross|g|overall|totals?|sum|jumla|kul|amounts?|amt|rs|inr|value|qty|quantity|bags?|units?|sales?|purchases?|nos?|for|the|of|in|all|this|till|upto|to|date|page|day|week|month|quarter|year|fy|\d+|(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*|[\u0900-\u097F\u0A00-\u0A7F]+)$/i;
   // what a label says: 1 the total of something named, 2 just a total, 3 closing balance, 5 carried or brought forward, 6 average
   function lineKind(s){
@@ -1513,7 +1541,12 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     } else if (n > (adds.length > 1 ? 3 : 5)) mark(n-1, 4); // a table of nothing but numbers can still end in its own sum
     if (!kind) return null;
 
-    adds.forEach(function(x){ x.val = x.col.dict.map(function(s){ var v = toNumber(s, x.style); return v === null ? 0 : v; }); });
+    adds.forEach(function(x){
+      x.val = x.col.dict.map(function(s){ var v = toNumber(s, x.style); return v === null ? 0 : v; });
+      x.grain = x.unit; // amounts in round thousands match by chance as easily as 1 to 9 do
+      var some = x.val.filter(function(v, c){ return v && c <= 2000; }).map(function(v){ return Math.round(Math.abs(v)/x.unit); });
+      while (x.grain < 1e9*x.unit && some.length > 2 && some.filter(function(v){ return v % Math.round(10*x.grain/x.unit) === 0; }).length >= 0.9*some.length) x.grain *= 10;
+    });
     var others = new Uint8Array(n), realName = 0, closings = 0, lastRow = n-1;
     for (i=0;i<n;i++) if (kind[i] === 3) closings++;
     for (i=0;i<n;i++) if (kind[i]){ label.forEach(function(col){ var s = col.dict[col.codes[i]]; if (s && !lineKind(s)) others[i]++; }); if (kind[i] === 2 && others[i]) realName++; } // some party or item really is called Total
@@ -1522,13 +1555,13 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     // one pass from top to bottom. trust[k] accepts matches of kind k that could be luck, because nearly all such lines match
     // doubt[k] is the opposite: most such lines don't match, so the word is just a name here and one match is chance
     function walk(trust, doubt, pairs){
-      var sum = adds.map(function(){ return 0; }), shut = sum.slice(), marks = [{ at:sum.slice(), row:0 }], rows = 0, kept = -1, out = { drop:new Uint8Array(n), found:0, unsure:0, pairs:0, hit:[0,0,0,0,0,0,0], tried:[0,0,0,0,0,0,0] };
+      var sum = adds.map(function(){ return 0; }), shut = sum.slice(), marks = [{ at:sum.slice(), row:0 }], rows = 0, kept = -1, group = null, out = { drop:new Uint8Array(n), found:0, unsure:0, pairs:0, hit:[0,0,0,0,0,0,0], tried:[0,0,0,0,0,0,0] };
       function check(i, target, count, loose){ // -1 no match, 1 match that could be luck, 2 certain
         var ok = 0, bad = 0, big = false;
         adds.forEach(function(x, a){
           var c = x.col.codes[i], v = x.val[c]; if (!v) return;
           var unit = Math.max(x.unit, Math.pow(10, -decimals(x.col.dict[c], x.style))), tol = 0.51*unit+Math.abs(v)*1e-9+(loose ? Math.min(Math.abs(v)*0.001, 0.6*Math.sqrt(count)*x.unit) : 0);
-          if (Math.abs(target(a)-v) <= tol){ ok++; if (Math.abs(v) >= 1000*x.unit) big = true; } else bad++;
+          if (Math.abs(target(a)-v) <= tol){ ok++; if (Math.abs(v) >= 1000*x.grain) big = true; } else bad++;
         });
         return !ok || bad > (ok > 1 && loose ? ok-1 : 0) ? -1 : (ok > 1 || big ? 2 : 1);
       }
@@ -1542,23 +1575,26 @@ footer{border-top:1px solid var(--line); margin-top:60px}
         }
         if (k === 5) return rows > 0 && check(i, function(a){ return sum[a]; }, rows, true) > 0;
         if (k === 6) return !other && rows > 1 && check(i, function(a){ return sum[a]/rows; }, rows, true) > 0;
-        var alone = false; // the only text of the line, in a table with one text column: "Total Expenses", but also Total Energies
+        var named = false, alone = false; // the only text of the line, in a table with one text column: "Total Expenses", but also Total Energies
         if (k === 1){ // "Khanna Total" has to follow rows that say Khanna, or leave the other text columns empty
           var follows = label.some(function(col){ var s = col.dict[col.codes[i]]; if (lineKind(s) !== 1 || kept < 0) return false; s = " "+s.toLowerCase()+" "; return label.some(function(c2){ var t = c2.dict[c2.codes[kept]]; return t && s.indexOf(" "+t.toLowerCase()+" ") >= 0; }); });
-          if (!follows && other) return false;
-          alone = !follows && label.length < 2;
+          named = label.some(function(col){ var s = col.dict[col.codes[i]]; return lineKind(s) === 1 && COUNTED.test(s); }); // Total Expenses, against Total Energies
+          if (!follows && other > (named ? 1 : 0)) return false;
+          alone = !follows && (label.length < 2 || other > 0);
         }
         if (other > 2) return false;
-        for (m=marks.length-1;m>=Math.max(0, marks.length-300);m--){
-          var span = rows-marks[m].row; if (span < (alone ? 2 : 1) || (k === 4 && m && m < marks.length-1)) continue;
-          if (span < 2 && (k === 4 || other)){ // the total of a single line looks like a copy of it: only if it names the same group, or longer groups have such totals too
-            if (k === 4 ? pairs && check(i, function(a){ return sum[a]-marks[m].at[a]; }, 1, false) > 0 : k === 2 && sameGroup(i) && check(i, function(a){ return sum[a]-marks[m].at[a]; }, 1, false) > 0) return true;
+        for (m=marks.length;m>=Math.max(0, marks.length-300);m--){ // from the rows with the same first name, then from each earlier total
+          var mark = m === marks.length ? group : marks[m]; if (!mark || (m === marks.length && k !== 4 && !(other && k === 2))) continue;
+          var span = rows-mark.row, since = function(a){ return sum[a]-mark.at[a]; }; if (span < (alone && !named ? 2 : 1) || (k === 4 && m && m < marks.length-1)) continue;
+          if (span < 2 && (k === 4 || other)){ // the total of a single line looks like a copy of it
+            if (k === 4 && pairs && check(i, since, 1, false) > 0) return true; // longer groups have such totals too
+            if (k === 2 && kind[kept] !== 2 && sameGroup(i) && check(i, since, 1, false) > 0) best = Math.max(best, 1);
             continue;
           }
-          best = Math.max(best, check(i, function(a){ return sum[a]-marks[m].at[a]; }, span, k !== 4 && !other && span > 1)); if (best === 2) break;
+          best = Math.max(best, check(i, since, span, k !== 4 && (!other || sameGroup(i)) && span > 1)); if (best === 2) break;
         }
         if (best < 2 && shut.some(Boolean)) best = Math.max(best, check(i, function(a){ return sum[a]+shut[a]; }, rows, true)); // the last line of a ledger
-        if (alone) return best === 2;
+        if (alone) return best === 2 || (named && best === 1);
         out.tried[k]++; if (best > 0) out.hit[k]++; if (k === 4 && best === 2) out.pairs++;
         if (doubt[k] && !(i > lastRow && !other) && !label.some(function(col){ return GRAND.test(col.dict[col.codes[i]]); })) return false;
         if (best === 2 || (best === 1 && (trust[k] || (!other && (i > lastRow || (k === 2 && label.length > 1)))))) return true;
@@ -1571,6 +1607,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
         var k = kind[i];
         if (k && verdict(i, k)){ out.drop[i] = 1; out.found++; if (k === 3) adds.forEach(function(x, a){ shut[a] += x.val[x.col.codes[i]]; }); marks.push({ at:sum.slice(), row:rows }); continue; }
         if (k === 2 || k === 3 || (k === 1 && label.length < 2 && i > lastRow)) out.unsure++;
+        if (label.length && (kept < 0 || label[0].codes[i] !== label[0].codes[kept])) group = { at:sum.slice(), row:rows };
         rows++; kept = i; for (var a=0;a<adds.length;a++) sum[a] += adds[a].val[adds[a].col.codes[i]];
       }
       return out;
@@ -2638,7 +2675,8 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     T.notes.forEach(function(n){
       if (n.kind === "totals") items.push("Left out "+count(n.n, "total line")+" so sums aren't doubled. <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
       if (n.kind === "loose") items.push("Left out "+count(n.n, "line")+" around the table, such as \u201c"+esc(n.such.slice(0,40))+"\u201d. <button type='button' class='linkbtn' data-do='loose'>Keep "+(n.n===1?"it":"them")+"</button>");
-      if (n.kind === "above") items.push("Left out "+count(n.n, "group total")+" printed above "+(n.n===1?"its":"their")+" rows, such as \u201c"+esc(n.such.slice(0,30))+"\u201d. The name of the group is in the column "+esc(n.into)+". <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
+      if (n.kind === "pivot") items.push("This looks like an Excel pivot, but its group totals could not be told from its rows. Sums may count some figures twice.");
+      if (n.kind === "above") items.push("Left out "+count(n.n, "group total")+" printed above "+(n.n===1?"its":"their")+" rows, such as \u201c"+esc(n.such.slice(0,30))+"\u201d. "+(n.into.length ? "The names of the groups are in "+n.into.map(esc).join(" and ") : "The names of the groups are repeated on their rows")+". <button type='button' class='linkbtn' data-do='totals'>Keep "+(n.n===1?"it":"them")+"</button>");
       if (n.kind === "skipped") items.push("Skipped "+count(n.n, "line")+" above the header row. <button type='button' class='linkbtn' data-do='header'>Start at the top instead</button>");
       if (n.kind === "unsure") items.push(count(n.n, "line")+" labelled as a total or closing balance "+(n.n===1?"doesn't":"don't")+" match the rows above, so "+(n.n===1?"it is":"they are")+" counted as data.");
       if (n.kind === "again") items.push("Left out "+count(n.n, "line")+" that repeat"+(n.n===1?"s":"")+" the header."+(n.copies ? " "+count(n.copies, "row")+" below "+(n.n===1?"it":"them")+" "+(n.copies===1?"is a copy":"are copies")+" of earlier rows, so the same report may be in this file twice." : ""));
@@ -3342,7 +3380,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     var rows = new Array(table.n); for (var r=0;r<table.n;r++) rows[r] = out.map(function(f){ return f(r); });
     if (table.cols.length === 1) rows = rows.map(function(r){ return r[0] === "" ? [null] : r; }); // an empty line is no row to DuckDB
     var csv = table.cols.length === 1 ? rows.map(function(r){ return r[0] === null ? '""' : core.toCsv(r, [], true); }).join("\r\n") : core.toCsv(rows[0], rows.slice(1), true), longest = 0; // no header line: a name with a line break in it would shift the rows
-    // DuckDB reads lines up to 2 MB. Told to expect longer ones it sets aside 16 times that length and never gives it back,
+    // DuckDB reads lines up to 2 MB. Told to expect longer ones it takes about 32 times that length and never gives it back,
     // which is enough to crash Safari. So the limit is raised only for a row that needs it, and the buffer is stated too
     if (csv.length > 3e5) rows.forEach(function(r){ var size = 0; r.forEach(function(x){ size += String(x).length; }); if (size > 3e5) longest = Math.max(longest, new Blob([core.toCsv(r, [], true)]).size+2); });
     var room = longest > 1.9e6 ? ", max_line_size="+longest+", buffer_size="+Math.max(32e6, 2*longest) : "";
