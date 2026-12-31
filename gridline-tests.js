@@ -780,6 +780,11 @@ console.log('\n== readText: layouts seen in other people\'s sample files ==');
   eq('one that is cut off after its names', R(hdfc + ' / STATEMENT SUMMARY :-,,,,,, / Opening Balance,Dr Count,Cr Count,Debits,Credits,Closing Bal,').slice(0, 3), right);
   const kotak = 'Sl. No.,Transaction Date,Description,Amount,Dr/Cr,Balance / ' + [1, 2, 3, 4, 5].map(d => d + ',0' + d + '-08-2026,UPI ' + d + ',"' + d + ',000.00",' + (d % 2 ? 'DR' : 'CR') + ',"5' + d + ',500.00"').join(' / ');
   eq('opening and closing balance under a statement', R(kotak + ' / ,,,,, / Opening balance,"90,000.00",,,, / Closing balance,"1,234.00",,,,').slice(0, 2), [5, 15000]);
+  eq('the same with Cr in brackets', R(kotak + ' / Closing Balance,"8,782.30(Cr)",,,,').slice(0, 2), [5, 15000]);
+  const dated = 'Date,Party,Item,Bags / ' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => '0' + d + '/04/2026,Garg,Maize,' + d * 10).join(' / ');
+  eq('an open lot on credit is a row', R(dated + ' / Pending,Credit Sales,Opening lot,TBC'), [10, 450]);
+  eq('so is one whose date says Note pending', R(dated + ' / Note pending,Gill,Maize,450'), [10, 900]);
+  eq('a list whose wrong grand total happens to equal its first row', R('Party,Bags / Garg,30 / Gill,20 / Sidhu,10 / Grand Total,30'), [3, 60]);
   eq('a legend under a statement', R(kotak + ' / ,,,,, / Legends,,For any queries contact your branch.,,, / BIL,,Internet bill payment,,,').slice(0, 2), [5, 15000]);
   // Tally
   const ledger = 'Date,Particulars,,,Vch Type,Vch No.,Debit,Credit / 1-Apr-26,By,Opening Balance,,,,100000.00, / 2-Apr-26,To,Garg Traders,,Payment,1,,1200.00 / 3-Apr-26,To,Sidhu Agro,,Payment,2,,77750.00 / 4-Apr-26,By,Punjab Mills,,Receipt,3,5500.00, / 5-Apr-26,By,Gill Foods,,Receipt,4,8500.00,';
