@@ -1292,7 +1292,7 @@ footer{border-top:1px solid var(--line); margin-top:60px}
     if (H.named) head[H.row].forEach(function(x, j){ x = x == null ? "" : String(x).replace(/\s+/g, " ").trim(); if (x){ names[j] = x; addCol(j); } });
     var skipped = 0; for (i=0;i<H.row;i++) if (filledCells(head[i])) skipped++;
     var titled = Object.keys(names), same = []; // rows that say what the header says: two exports put in one file
-    function isHeader(row){ return titled.length > 1 && titled.every(function(j){ return row[j] != null && String(row[j]).replace(/\s+/g, " ").trim() === names[j]; }); }
+    function isHeader(row){ return titled.length && titled.every(function(j){ return row[j] != null && String(row[j]).replace(/\s+/g, " ").trim() === names[j]; }); }
     function push(row){
       var any = false;
       if (isHeader(row)) same.push(n);

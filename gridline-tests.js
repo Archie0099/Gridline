@@ -593,6 +593,8 @@ console.log('\n== readText: formats ==');
     eq('the same without quotes', rowsOf('ID,Name,Description\n1,Bag,' + T + '\n2,Sack,<div>' + T + '</div>\n3,Rope,' + T + '\n'), [3, 3]);
     eq('the same with tabs', rowsOf('ID\tName\tDescription\n1\tBag\t' + T + '\n2\tSack\t<p>' + T + '</p>\n3\tRope\t' + T + '\n'), [3, 3]);
     eq('the same without a header', G.readText('1,Bag,<div>' + T + '</div>\n2,Sack,<div>' + T + '</div>\n3,Rope,' + T + '\n').n, 3);
+    eq('one row without quotes', rowsOf('ID,Name,Description\n1,Bag,' + T + '\n'), [1, 3]);
+    eq('a table in the middle of every line', G.readText('Bag ' + T + ',5,<b>x</b>\nSack ' + T + ',6,<b>y</b>\n').cols.length, 3);
     eq('one row in quotes', rowsOf('ID,Description\n1,"<div>' + T + '</div>"\n'), [1, 2]);
     eq('a column name in bold', rowsOf('<b>ID</b>,Description\n1,' + T + '\n2,' + T + '\n'), [2, 2]);
     eq('the word table in a sentence', rowsOf('Note,Amt\n<table missing>,5\nsee table,6\n'), [2, 2]);
@@ -636,6 +638,8 @@ console.log('\n== readText: reports with headings and names printed once ==');
   eq('two different months under each other are fine', [t.n, again(t)], [6, [[1, 0]]]);
   eq('names again with extra spaces', again(G.readText(half + 'Market , Date,Bags\nRajpura,04/04/2024,1\n')), [[1, 0]]);
   eq('a row that only shares some words with the header is data', (x => [x.n, again(x)])(G.readText('Item,Kind,Qty\nItem,Kind,4\nItem,Other,5\nBag,Kind,6\n')), [3, []]);
+  eq('copies above the second header are not its doing', again(G.readText('Market,Date,Bags\nKhanna,01/04/2024,5\nKhanna,01/04/2024,5\nMarket,Date,Bags\nDoraha,02/04/2024,6\n')), [[1, 0]]);
+  eq('a header repeated in a single column of numbers', nums(G.readText('Rate\n5\n6\nRate\n7\n'), 'Rate'), [5, 6, 7]);
   eq('so is a row of a one-column list', G.readText('Name\nAsha\nName\nBala\n').n, 3);
   eq('and copies without a second header are not commented on', (x => [x.n, again(x)])(G.readText('Q1,Q2,Q3\nYes,No,Yes\nYes,No,Yes\nNo,No,Yes\nYes,No,Yes\n')), [4, []]);
   // the other way: ordinary files with gaps are left alone and not commented on
@@ -661,6 +665,8 @@ console.log('\n== readText: lines around the table in bank and ledger exports ==
   eq('they can be kept', G.readText('Date,Item,Amt\n01/04/2026,A,1\n02/04/2026,B,2\n03/04/2026,C,3\nEnd of report,,\n', { keepLoose: true }).n, 4);
   // the other way
   const same = (name, txt, n) => { const x = G.readText(txt); eq(name, [x.n, loose(x)], [n, []]); };
+  same('a first row that was not weighed, like others further down', 'Date,Bags,Net\n,not weighed,\n' + Array.from({ length: 24 }, (_, i) => pad2(i + 1) + '/04/2026,' + (i === 9 ? 'not weighed' : 50 + i) + ',' + (40 + i)).join('\n') + '\n', 25);
+  same('a last line that says only Pending', 'Date,Party,Amt\n01/04/2026,Garg,5\n02/04/2026,Sidhu,6\n03/04/2026,Gill,7\nPending,,\n', 4);
   same('star ratings are data', 'Food,Service\n***,****\n*****,***\n**,*****\n', 3);
   same('a last row with only a name is data', 'Name,Phone,City\nAsha,98,Khanna\nBala,97,Doraha\nChand,,\n', 3);
   same('a last market that did not report is data', 'Market,Min,Max\nKhanna,2100,2300\nDoraha,2000,2200\nSamrala,NR,NR\n', 3);
@@ -755,6 +761,8 @@ console.log('\n== readText: found in the second review ==');
   eq('round amounts with real subtotals', R('State,Item,Bags / Haryana,Maize,1000 / Haryana,Wheat,5000 / ,,6000 / Bihar,Maize,3000 / Bihar,Wheat,4000 / Bihar,Paddy,2000 / ,,9000 / UP,Maize,7000 / UP,Bajra,2000 / ,,9000'), [7, 24000]);
   eq('whole rupees in groups', R('Mandi,Item,Amount / Khanna,Maize,5000 / Khanna,Paddy,5000 / Khanna,Wheat,5000 / Khanna,Total,15001 / Samrala,Maize,4500 / Samrala,Paddy,4501 / Samrala,Total,9000'), [5, 24001]);
   eq('only the longer groups have a subtotal', R('State,Item,Bags,Amount / Haryana,Maize,1000,9100 / Haryana,Wheat,503,4000 / ,,1503,13100 / Bihar,Maize,1530,8000 / UP,Maize,2011,7000 / UP,Bajra,702,6000 / ,,2713,13000'), [5, 5746, 34100]);
+  eq('Total as an item that twice sells as much as the line before it, in another state', R('State,Item,Bags / Punjab,Maize,153 / Haryana,Total,153 / Bihar,Wheat,220 / UP,Total,220 / MP,Moong,90'), [5, 836]);
+  eq('the same sale of the brand Total six times', R('Shop,Brand,Bags / S1,Total,2 / S1,Total,2 / S1,Total,2 / S1,Total,2 / S1,Total,2 / S1,Total,2 / S1,HP,7'), [7, 19]);
   eq('a brand called Total sold twice', R('Shop,Brand,Bags / S1,Total,2 / S1,Total,2 / S1,HP,7 / S2,Total,9 / S2,HP,1'), [5, 21]);
   // small things
   eq('a header repeated above amounts with Dr', (t => [t.n, kinds(t)])(G.readText('Party,Dues\nGarg,500 Dr\nGill,40 Dr\nParty,Dues\nSidhu,70 Dr\n')), [3, ['again1']]);
