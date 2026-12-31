@@ -322,7 +322,8 @@ Add a test that fails without the fix for every bug.
 - `csvSafe()` puts an apostrophe before text a spreadsheet would run as a formula. Genuine numbers,
   including negative ones, are left alone. Files start with a byte order mark so Excel shows the rupee sign.
 - The report is the dashboard under a `printing` class: light colours, a white panel to save ink, no controls,
-  statistics and decomposition both open, 700px wide. It is
+  statistics and decomposition both open, 700px wide. Only blocks well under a page are kept whole; a tall one
+  would leave the rest of the page before it empty. It is
   switched on by `beforeprint` and off by `afterprint`.
 
 ## 7. Project context

@@ -373,7 +373,9 @@ footer{margin-top:72px; border-top:1px solid var(--line-2)}
 .printing .facts li{padding:6px 0} .printing .chg,.printing .hb{min-height:24px} .printing .chg{grid-template-columns:110px 1fr 70px 130px} .printing .chg .was{display:block} .printing .hb{grid-template-columns:90px 1fr 40px} .printing .hb .t,.printing .chg .track{height:14px}
 .printing .panel{border:0} .printing .tabp{padding:0; min-height:0} .printing #sec-stats,.printing #sec-decompose:not(.bare){display:block !important} .printing #sec-decompose{margin-top:20px}
 .printing .stat2{display:block} .printing .stat2 > * + *{margin-top:16px} .printing table.corr{width:auto} .printing .corr td.cell{height:30px}
-.printing .panel,.printing .facts li,.printing .chg,.printing .plot,.printing tr{break-inside:avoid}
+/* only blocks well under a page may insist on staying whole: a taller one leaves the rest of the page before it empty */
+.printing .hero,.printing .facts li,.printing #sec-changes,.printing #sec-breakdown,.printing #corrBody,.printing #sec-decompose,.printing .plot,.printing tr{break-inside:avoid} .printing h3{break-after:avoid}
+.printing .dc-panels{gap:2px 16px} .printing .dc-panels .plot{height:66px} .printing .dc-panels .plot.last{height:86px}
 .printing .tablescroll,.printing .pivot-wrap,.printing .corrscroll{max-height:none; overflow:visible}
 .printing table{font-size:10.5px} .printing td,.printing th{padding-top:5px; padding-bottom:5px; position:static !important}
 @media print{ @page{margin:14mm} body{background:#fff} *{print-color-adjust:exact; -webkit-print-color-adjust:exact} #gl-errbar{display:none !important} }
