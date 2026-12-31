@@ -171,15 +171,18 @@ Add a test that fails without the fix for every bug.
   the tables has to be tags alone.
 - `isRule()` skips lines drawn with stars or dashes. `looseLines()` leaves out a second line of column names
   and what is printed under a statement: a whole sentence alone on its line, or a summary (names, and
-  nothing but figures under them) with everything after it. Names on that second line are joined to the one
-  above when a column has no name of its own: Closing Balance over Debit and Credit. Do not loosen this. Rows whose date is still
+  nothing but figures under them) with everything after it. Do not loosen this. Rows whose date is still
   open, and flats 2A and 2B, also stand at the end with a word in the first cell.
 - A header repeated further down is left out when a column below it holds figures or dates, and the page says
   how many of the rows after it are copies. Without such a column it may be a first row like any other.
 - `totalsAbove()` handles Excel pivots and Tally trial balances, where the total of a group comes before its
-  rows. One in a single column is read level by level and has to add up to its own grand total. Unless it is
-  headed Row Labels or has a debit and a credit side, every line at the top must also open a group: a plain
-  list with a deduction (Salary 5,000, Less Advance 5,000) can match its total by accident. The rows get the group's name.
+  rows. One in a single column is read level by level and has to add up to its own grand total. That
+  is acted on when it is headed Row Labels, when debit and credit agree in the grand total, or when every line
+  at the top opens a group and the figures are too precise to match by luck. Otherwise nothing is changed and
+  the page asks (`maybe` in the notes, `groupTotals` in the options), because a plain list with a deduction
+  (Salary 5,000, Less Advance 5,000) can match its total by accident. Prefer asking over a cleverer guess.
+- `joinNames()` puts column names together that are printed on two lines, whichever of them was found to be
+  the header. A lower line that only holds units is dropped. The rows get the group's name.
 - `headingLines()` and `printedOnce()` find names on a line of their own, and names printed only on the
   first line of a group. They change nothing by themselves. The page offers it, because a blank can also
   mean that nobody knows. The choices are `headings` and `fillDown` in the reading options.

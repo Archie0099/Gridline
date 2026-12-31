@@ -836,7 +836,41 @@ console.log('\n== readText: lists that end in a grand total ==');
   eq('open rows made of such words, without amounts', R('Date,Head,Party,Type,Amount / ' + [1, 2, 3, 4, 5].map(d => '0' + d + '/04/2026,Rent,Garg,Cash,' + d * 100).join(' / ') + ' / Pending,Deposit,Deposit,Deposit, / TBD,Debits,Credits,Deposits, / Notes,Deposit,Garg,Cash,'), [8, 1500]);
   eq('a variety with a number for a name', R('Mandi,Variety,Bags / Khanna,PR126,1200 / ,PR14,850 / ,1121,2050 / Samrala,PR126,350 / ,PR14,1125'), [5, 5575]);
   eq('a Current Total that does not add up stays', R('Party,Amount / Garg,1000 / Gill,2000 / Sidhu,500 / Current Total,9999'), [4, 13499]);
-  eq('a trial balance with one group', R('Particulars,Debit,Credit / Current Assets,"17,000.00", / Cash,"5,000.00", / Debtors,"12,000.00", / Grand Total,"17,000.00",')[0], 2);
+  eq('a report with one group is asked about', (t => [t.n, kinds(t)])(G.readText(S('Particulars,Debit,Credit / Current Assets,"17,000.00", / Cash,"5,000.00", / Debtors,"12,000.00", / Grand Total,"17,000.00",'))), [3, ['maybe1', 'totals1']]);
+})();
+
+console.log('\n== readText: when the figures do not settle it ==');
+(function () {
+  const S = txt => txt.replace(/ \/ /g, '\n') + '\n', T = (txt, o) => G.readText(S(txt), o), sumOf = (t, n) => +Array.from(col(t, n).num || []).reduce((a, v) => a + (v || 0), 0).toFixed(2), R = (txt, n, o) => { const t = T(txt, o); return [t.n, sumOf(t, n)]; };
+  const flat = 'Party,Debit,Credit / Garg,5000, / Gill,2000, / Mann,2000, / Grand Total,7000,', wages = 'Item,Amount / Rent,1500 / Salary,5000 / Fuel,5000 / Less Advance,5000 / Grand Total,6500';
+  eq('a list whose total leaves a row out keeps it, and the page asks', [R(flat, 'Debit'), kinds(T(flat)).filter(k => /maybe/.test(k))], [[3, 9000], ['maybe1']]);
+  eq('the same for wages less an advance', [R(wages, 'Amount'), kinds(T(wages)).filter(k => /maybe/.test(k))], [[4, 16500], ['maybe2']]);
+  eq('on request the group totals go', (t => [t.n, sumOf(t, 'Amount'), t.cols[0].name])(T('Particulars,Amount / Capital Account,900 / Loans,3000 / Bank,1000 / Cousin,2000 / Creditors,700 / Garg,300 / Gill,400 / Grand Total,4600', { groupTotals: true })), [5, 4600, 'Heading']);
+  eq('a list with the right total is not asked about', kinds(T('Item,Amount / Rent,1500 / Salary,5000 / Fuel,5000 / Grand Total,11500')), ['totals1']);
+  // trial balances whose two sides agree, under any of the usual names, with one account that stands alone
+  ['Debit,Credit', 'Debit Balance,Credit Balance', 'Debit Amount,Credit Amount', 'Debit (Rs),Credit (Rs)', 'Dr Amt,Cr Amt', 'Closing Balance (Dr),Closing Balance (Cr)'].forEach(h => {
+    const t = T('Particulars,' + h + ' / Current Assets,17000, / Cash,5000, / Debtors,12000, / Current Liabilities,,7000 / Creditors,,7000 / Profit and Loss A/c,,10000 / Grand Total,17000,17000'); eq('trial balance under ' + h, [t.n, sumOf(t, h.split(',')[0]), sumOf(t, h.split(',')[1])], [4, 17000, 17000]);
+  });
+  // balances
+  eq('balance columns in a dated ledger do not hide its total line', R('Date,Particulars,Debit,Balance Dr,Balance Cr / 01/04/2026,Rent,5000,5000, / 02/04/2026,Fuel,2000,7000, / ,Total Payments,7000,7000,', 'Debit'), [2, 7000]);
+  eq('a date that is not the first column does not either', R('Party,Last Paid,Closing Balance / Garg,01/04/2026,1500 / Gill,05/04/2026,2750 / Grand Total,,4250', 'Closing Balance'), [2, 4250]);
+  eq('a side with a single figure', (t => [t.n, sumOf(t, 'Closing Balance Credit')])(T('Particulars,Closing Balance, / ,Debit,Credit / Garg,10000, / Gill,20000, / Capital,,30000 / Grand Total,30000,30000')), [3, 30000]);
+  eq('party totals that slipped one column to the left', R('Date,Party,Kind,Debit,Credit / 01/04/2026,Garg,Sale,1500, / 02/04/2026,Garg,Receipt,,900 / 03/04/2026,Garg,Receipt,,600 / ,,1500,,1500 / 04/04/2026,Gill,Sale,2750, / 05/04/2026,Gill,Receipt,,1250 / 06/04/2026,Gill,Receipt,,800 / ,,2750,,2050', 'Credit'), [6, 3550]);
+  eq('Current Total in round figures', R('Party,Amount / Garg,1000 / Gill,2000 / Sidhu,3000 / Current Total,6000', 'Amount'), [3, 6000]);
+  // a statement and what stands under it
+  const st = 'Date,Narration,Ref,Out,In,Balance / ' + [1, 2, 3, 4, 5, 6].map(d => '0' + d + '/04/26,x,r' + d + ',' + (d % 2 ? d * 100 : '') + ',' + (d % 2 ? '' : d * 50) + ',' + (9000 + d * d)).join(' / ');
+  ['Opening Balance,No. of Debits,Total Withdrawal Amount,Total Deposit Amount,Closing Balance', 'Balance B/F,Dr. Count,Total Dr,Total Cr,Balance C/F', 'Opening Balance (Rs),Debit Count,Debit Amount,Credit Amount,Closing Balance (Rs)'].forEach(h => eq('a summary from the second column: ' + h.slice(0, 32), R(st + ' / ,' + h + ' / ,5000,3,900,600,9036', 'Out'), [6, 900]));
+  eq('a legend in three cells', T(st + ' / Legends,,UPI,Unified Payments / BIL,,Bill,Internet bill payment').n, 6);
+  eq('an open first row with a remark is a row', T('Date,Bags,Rate,Remark / Pending,awaited,awaited,rate not fixed / 02/04/2026,40,2200, / 03/04/2026,50,2300, / 04/04/2026,60,2250,').n, 4);
+  // names in two lines
+  const heads = txt => T(txt).cols.map(c => c.name + (c.kind === 'rate' ? '*' : ''));
+  eq('Price over Min, Max and Modal', heads('Market,Price,, / ,Min,Max,Modal / Khanna,2100,2300,2200 / Moga,2000,2250,2150 / Sirsa,1900,2150,2050'), ['Market', 'Price Min*', 'Price Max*', 'Price Modal*']);
+  eq('Purchase and Sale over Bags and Qtl', heads('Item,Purchase,,Sale, / ,Bags,Qtl,Bags,Qtl / Maize,10,5,8,4 / Wheat,20,10,15,7 / Paddy,30,15,25,12'), ['Item', 'Purchase Bags', 'Purchase Qtl', 'Sale Bags', 'Sale Qtl']);
+  (function () { // a real pivot with returns is worked out, and quickly
+    let r = 3, g = 0; const I = n => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return Math.floor(r / 0x7fffffff * n); }, L = ['Row Labels,Sum of Amount']; let leaves = 0;
+    for (let a = 0; a < 700; a++) { let t = 0; const x = []; for (let b = 0; b < 3; b++) { let u = 0; const y = []; for (let c = 0; c < 5; c++) { const v = (I(20) ? 1 : -1) * (1000 + I(900000)); u += v; y.push('c' + c + ',' + v); leaves++; } x.push('b' + b + ',' + u, ...y); t += u; } L.push('a' + a + ',' + t, ...x); g += t; } L.push('Grand Total,' + g);
+    const t0 = Date.now(), t = G.readText(L.join('\n')), ms = Date.now() - t0; ok('a pivot of 13,000 lines with returns', t.n === leaves && ms < 3500, t.n + '/' + leaves + ' rows, ' + ms + ' ms');
+  })();
 })();
 
 /* ───────────────────── filters, sorting, export ───────────────────── */
